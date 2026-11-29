@@ -731,40 +731,38 @@ function SPP.CraftList:AttachAuctionButton()
   local parent = AuctionHouseFrame or AuctionFrame
   if not parent then return false end
   if not self.auctionButton then
-    local closeButton = parent.CloseButton or AuctionFrameCloseButton
-    local baseLevel = (closeButton and closeButton.GetFrameLevel and closeButton:GetFrameLevel() + 1)
-      or (parent.GetFrameLevel and parent:GetFrameLevel() + 30) or 30
-    local control = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    control:SetSize(112, 22)
-    control:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    if closeButton then
-      control:SetPoint("RIGHT", closeButton, "LEFT", -6, 0)
-    else
-      control:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -34, -8)
+    local nineSliceLevel = parent.NineSlice and parent.NineSlice.GetFrameLevel and parent.NineSlice:GetFrameLevel() or 0
+    local closeButton = parent.CloseButton or AuctionHouseFrameCloseButton or AuctionFrameCloseButton
+    local closeLevel = closeButton and closeButton.GetFrameLevel and closeButton:GetFrameLevel() or 0
+    local parentLevel = parent.GetFrameLevel and parent:GetFrameLevel() or 1
+    local baseLevel = math.max(parentLevel + 50, nineSliceLevel + 30, closeLevel + 10, 600)
+
+    local toolbar = CreateFrame("Frame", "ColeProfessionPlannerAuctionBar", parent,
+      BackdropTemplateMixin and "BackdropTemplate" or nil)
+    toolbar:SetSize(344, 30)
+    toolbar:ClearAllPoints()
+    toolbar:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", -4, 2)
+    toolbar:SetFrameLevel(baseLevel)
+    if toolbar.SetBackdrop then
+      toolbar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 }
+      })
+      toolbar:SetBackdropColor(0.07, 0.08, 0.11, 0.95)
+      toolbar:SetBackdropBorderColor(0.45, 0.39, 0.24, 0.95)
     end
-    control:SetFrameLevel(baseLevel)
-    control:SetScript("OnClick", function(_, mouseButton)
-      if handleClearClick(mouseButton) then return end
-      if mouseButton ~= "LeftButton" then return end
-      local ok, message = SPP.CraftList:OpenAtAuctionHouse()
-      print("|cff75c94fCole:|r " .. (message or (ok and "Opened" or "Unable to open list")))
-    end)
-    control:SetScript("OnEnter", function(button) addQueueTooltip(button, LIST_NAME, true) end)
-    control:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    self.auctionButton = control
+    local icon = toolbar:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(16, 16)
+    icon:SetPoint("LEFT", toolbar, "LEFT", 8, 0)
+    icon:SetTexture("Interface\\AddOns\\ColeProfessionPlanner\\Media\\ColeIcon.tga")
+    self.auctionToolbar = toolbar
 
-    local manage = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    manage:SetSize(82, 22)
-    manage:SetPoint("RIGHT", control, "LEFT", -4, 0)
-    manage:SetFrameLevel(baseLevel)
-    manage:SetText("Manage")
-    manage:SetScript("OnClick", function() SPP.CraftList:OpenManager() end)
-    self.auctionManageButton = manage
-
-    local fullScan = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    fullScan:SetSize(98, 22)
-    fullScan:SetPoint("RIGHT", manage, "LEFT", -4, 0)
-    fullScan:SetFrameLevel(baseLevel)
+    local fullScan = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
+    fullScan:SetSize(104, 22)
+    fullScan:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+    fullScan:SetFrameLevel(baseLevel + 2)
     fullScan:SetText("Scan Full AH")
     fullScan:SetScript("OnClick", function()
       if SPP.VanillaScanner:IsScanning() then
@@ -776,7 +774,7 @@ function SPP.CraftList:AttachAuctionButton()
       end
     end)
     fullScan:SetScript("OnEnter", function(btn)
-      GameTooltip:SetOwner(btn, "ANCHOR_BOTTOM")
+      GameTooltip:SetOwner(btn, "ANCHOR_TOP")
       GameTooltip:SetText("Cole Full AH Scan", 1, 1, 1)
       GameTooltip:AddLine("Scans every item listed on the Auction House and updates craft costs, profit margins, routes, and item tooltips.", 0.9, 0.9, 0.9, true)
       local meta = SPP.VanillaScanner and SPP.VanillaScanner:GetFullScanMeta()
@@ -792,7 +790,31 @@ function SPP.CraftList:AttachAuctionButton()
     end)
     fullScan:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.auctionFullScanButton = fullScan
+
+    local manage = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
+    manage:SetSize(86, 22)
+    manage:SetPoint("LEFT", fullScan, "RIGHT", 4, 0)
+    manage:SetFrameLevel(baseLevel + 2)
+    manage:SetText("Manage")
+    manage:SetScript("OnClick", function() SPP.CraftList:OpenManager() end)
+    self.auctionManageButton = manage
+
+    local control = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
+    control:SetSize(110, 22)
+    control:SetPoint("LEFT", manage, "RIGHT", 4, 0)
+    control:SetFrameLevel(baseLevel + 2)
+    control:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    control:SetScript("OnClick", function(_, mouseButton)
+      if handleClearClick(mouseButton) then return end
+      if mouseButton ~= "LeftButton" then return end
+      local ok, message = SPP.CraftList:OpenAtAuctionHouse()
+      print("|cff75c94fCole:|r " .. (message or (ok and "Opened" or "Unable to open list")))
+    end)
+    control:SetScript("OnEnter", function(button) addQueueTooltip(button, LIST_NAME, true) end)
+    control:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.auctionButton = control
   end
+  if self.auctionToolbar then self.auctionToolbar:Show() end
   self:UpdateButtons()
   return true
 end

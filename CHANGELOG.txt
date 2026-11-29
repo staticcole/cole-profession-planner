@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.32-tbc
+----------
+
+- Fixed Auction House button layout on WoW Forever and TBC Classic by docking a dedicated Cole AH toolbar strip (Scan Full AH, Manage, Cole list) cleanly above the top-right edge of the Auction House window with elevated FrameLevel above NineSlice so buttons never clip behind the title bar or Filter/Search controls.
+- Raised profession title-bar button FrameLevel above NineSlice for reliable visibility on modern 12.x frames.
+
 0.9.31-tbc
 ----------
 
