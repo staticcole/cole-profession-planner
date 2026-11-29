@@ -238,16 +238,22 @@ end
 local function positionProfessionButton(tradeSkillParent, closeButton)
   local control = SPP.professionButtons and SPP.professionButtons[tradeSkillParent]
   if not control or not tradeSkillParent then return end
+  local nineSliceLevel = tradeSkillParent.NineSlice and tradeSkillParent.NineSlice.GetFrameLevel
+    and tradeSkillParent.NineSlice:GetFrameLevel() or 0
+  local closeLevel = closeButton and closeButton.GetFrameLevel and closeButton:GetFrameLevel() or 0
+  local elevatedLevel = math.max((tradeSkillParent.GetFrameLevel and tradeSkillParent:GetFrameLevel() or 1) + 10,
+    nineSliceLevel + 10, closeLevel + 1)
   control:ClearAllPoints()
   if isAddonLoaded("TradeSkillMaster") then
     -- TSM's default-UI switch occupies TOPRIGHT -60..-120 at this height.
     control:SetPoint("TOPRIGHT", tradeSkillParent, "TOPRIGHT", -124, -10)
-    control:SetFrameLevel(tradeSkillParent:GetFrameLevel() + 10)
+    control:SetFrameLevel(elevatedLevel)
   elseif closeButton then
     control:SetPoint("RIGHT", closeButton, "LEFT", -2, 0)
-    if closeButton.GetFrameLevel then control:SetFrameLevel(closeButton:GetFrameLevel() + 1) end
+    control:SetFrameLevel(elevatedLevel)
   else
     control:SetPoint("TOPRIGHT", tradeSkillParent, "TOPRIGHT", -58, -10)
+    control:SetFrameLevel(elevatedLevel)
   end
 end
 
