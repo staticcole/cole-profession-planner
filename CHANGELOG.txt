@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.30-tbc
+----------
+
+- Fixed WoW Forever DB2 recipe export so lowered Forever learn skills (355 recipes, including Runic Leather Bracers 250/270/280/290) are no longer overridden by higher legacy Vanilla ranks.
+- Fixed RecipeOverlay layout inside ProfessionsFrame SchematicForm using dual BOTTOMLEFT/BOTTOMRIGHT anchoring and live OnSizeChanged bar width recalculation so the color scale never overflows the panel.
+- Fixed + Cole button FrameLevel on ProfessionsFrame title bars and cleared right-side profession tabs for the Docked Guide companion.
+
 0.9.29-tbc
 ----------
 

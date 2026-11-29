@@ -208,11 +208,20 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
 
   local schematicForm = parent == ProfessionsFrame and parent.CraftingPage and parent.CraftingPage.SchematicForm or nil
   local host = schematicForm or parent
-  local width = schematicForm and 386 or 334
-  local barWidth = width - 24
+  local initialWidth = schematicForm
+    and math.max(240, ((schematicForm.GetWidth and schematicForm:GetWidth()) or 320) - 24)
+    or 334
+  local barWidth = math.max(160, initialWidth - 24)
 
   local panel = CreateFrame("Frame", nil, host, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  panel:SetSize(width, 74)
+  panel:SetHeight(74)
+  if schematicForm then
+    panel:SetPoint("BOTTOMLEFT", schematicForm, "BOTTOMLEFT", 12, 8)
+    panel:SetPoint("BOTTOMRIGHT", schematicForm, "BOTTOMRIGHT", -12, 8)
+  else
+    panel:SetWidth(initialWidth)
+    panel:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 14, 2)
+  end
   panel:SetClampedToScreen(true)
   panel:EnableMouse(true)
   panel:SetBackdrop({
@@ -228,34 +237,31 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   bg:SetTexture("Interface\\Buttons\\WHITE8X8")
   bg:SetVertexColor(0.012, 0.016, 0.012, 0.96)
 
-  if schematicForm then
-    panel:SetPoint("BOTTOMLEFT", schematicForm, "BOTTOMLEFT", 18, 8)
-  else
-    panel:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 14, 2)
-  end
   if panel.SetFrameLevel and host.GetFrameLevel then
     panel:SetFrameLevel(host:GetFrameLevel() + 15)
   end
 
   panel.barWidth = barWidth
+  panel.schematicForm = schematicForm
 
   -- Top strip: breakpoint numbers (left) + live skill-up % (right)
   panel.breakpointsText = label(panel, "", "GameFontHighlightSmall")
   panel.breakpointsText:SetPoint("TOPLEFT", 12, -8)
-  panel.breakpointsText:SetWidth(barWidth - 115)
+  panel.breakpointsText:SetPoint("TOPRIGHT", -124, -8)
   panel.breakpointsText:SetJustifyH("LEFT")
   constrainLine(panel.breakpointsText, 14)
 
   panel.chanceText = label(panel, "", "GameFontHighlightSmall")
   panel.chanceText:SetPoint("TOPRIGHT", -12, -8)
-  panel.chanceText:SetWidth(120)
+  panel.chanceText:SetWidth(116)
   panel.chanceText:SetJustifyH("RIGHT")
   constrainLine(panel.chanceText, 14)
 
   -- Interactive 3-segment skill-up color bar
   local barFrame = CreateFrame("Frame", nil, panel)
-  barFrame:SetSize(barWidth, 12)
+  barFrame:SetHeight(12)
   barFrame:SetPoint("TOPLEFT", 12, -25)
+  barFrame:SetPoint("TOPRIGHT", -12, -25)
   barFrame:EnableMouse(true)
   barFrame.track = barFrame:CreateTexture(nil, "BACKGROUND")
   barFrame.track:SetAllPoints()
@@ -287,23 +293,27 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
     showBarTooltip(region, panel.breakdown, panel.recipeName)
   end)
   barFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  barFrame:SetScript("OnSizeChanged", function()
+    if panel.breakdown then SPP.RecipeOverlay:RenderBar(panel, panel.breakdown) end
+  end)
   panel.barFrame = barFrame
 
   -- Bottom interactive cost & profit strip
   local costFrame = CreateFrame("Frame", nil, panel)
-  costFrame:SetSize(barWidth, 26)
+  costFrame:SetHeight(26)
   costFrame:SetPoint("BOTTOMLEFT", 12, 6)
+  costFrame:SetPoint("BOTTOMRIGHT", -12, 6)
   costFrame:EnableMouse(true)
 
   panel.costText = label(costFrame, "", "GameFontNormalSmall")
-  panel.costText:SetPoint("TOPLEFT", 0, -2)
-  panel.costText:SetWidth(barWidth)
+  panel.costText:SetPoint("TOPLEFT", 0, -1)
+  panel.costText:SetPoint("TOPRIGHT", 0, -1)
   panel.costText:SetJustifyH("LEFT")
   constrainLine(panel.costText, 14)
 
   panel.profitText = label(costFrame, "", "GameFontDisableSmall")
   panel.profitText:SetPoint("BOTTOMLEFT", 0, 0)
-  panel.profitText:SetWidth(barWidth)
+  panel.profitText:SetPoint("BOTTOMRIGHT", 0, 0)
   panel.profitText:SetJustifyH("LEFT")
   constrainLine(panel.profitText, 13)
 
@@ -320,7 +330,19 @@ end
 
 function SPP.RecipeOverlay:RenderBar(panel, breakdown)
   local bar = panel.barFrame
-  local innerWidth = (panel.barWidth or 310) - 2
+  local liveBarWidth = (bar.GetWidth and bar:GetWidth()) or 0
+  if not liveBarWidth or liveBarWidth < 80 then
+    local panelWidth = (panel.GetWidth and panel:GetWidth()) or 0
+    if panelWidth >= 100 then
+      liveBarWidth = panelWidth - 24
+    elseif panel.schematicForm and panel.schematicForm.GetWidth then
+      local sfWidth = panel.schematicForm:GetWidth() or 0
+      if sfWidth >= 120 then liveBarWidth = sfWidth - 48 end
+    end
+  end
+  if not liveBarWidth or liveBarWidth < 80 then liveBarWidth = panel.barWidth or 280 end
+  panel.barWidth = liveBarWidth
+  local innerWidth = math.max(40, liveBarWidth - 2)
   if not breakdown or breakdown.totalSpan <= 0 then
     bar.orangeSeg:Hide()
     bar.yellowSeg:Hide()
@@ -376,6 +398,18 @@ function SPP.RecipeOverlay:Update(parent, mode)
 
   panel.recipeName = (recipe and recipe[SPP.R.NAME]) or (selected and selected.name) or "Recipe"
   local breakdown = recipe and SPP.Data:GetSkillupBreakdown(recipe, currentSkill) or nil
+  -- Safety alignment: if the player already sees the recipe in their profession window below
+  -- a stale static learn rank, shift the orange start down to currentSkill so it never shows Req./0%.
+  if breakdown and breakdown.color == "locked" and selected and currentSkill and currentSkill < breakdown.yellow then
+    local adjusted = {
+      [SPP.R.LEARN] = currentSkill,
+      [SPP.R.ORANGE] = currentSkill,
+      [SPP.R.YELLOW] = breakdown.yellow,
+      [SPP.R.GREEN] = breakdown.green,
+      [SPP.R.GRAY] = breakdown.gray
+    }
+    breakdown = SPP.Data:GetSkillupBreakdown(adjusted, currentSkill)
+  end
   panel.breakdown = breakdown
   panel.breakpointsText:SetText(self:FormatBreakpointsText(breakdown))
   panel.chanceText:SetText(self:FormatChanceText(breakdown))
