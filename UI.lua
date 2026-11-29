@@ -136,6 +136,24 @@ function SPP.UI:CacheTradeSkillIcons()
       end
     end
   end
+  if C_TradeSkillUI and C_TradeSkillUI.GetAllRecipeIDs and C_TradeSkillUI.GetRecipeInfo then
+    local ok, recipeIds = pcall(C_TradeSkillUI.GetAllRecipeIDs)
+    if ok and type(recipeIds) == "table" then
+      for _, recipeId in ipairs(recipeIds) do
+        local infoOk, info = pcall(C_TradeSkillUI.GetRecipeInfo, recipeId)
+        if infoOk and type(info) == "table" then
+          if info.icon then
+            self.recipeIcons[recipeId] = info.icon
+            if info.name then self.recipeIcons[info.name] = info.icon end
+          end
+          if info.learned then self.knownRecipes[recipeId] = true end
+        end
+      end
+    end
+  end
+  if SPP.Client and SPP.Client.RecordCharacterRecipes then
+    SPP.Client:RecordCharacterRecipes(self.knownRecipes)
+  end
   if self.frame and self.frame:IsShown() then self:Refresh() end
 end
 
@@ -186,6 +204,12 @@ local function dropdown(parent, width, values, onSelect)
   return menu
 end
 
+local function formatSignedMoney(copper)
+  if not copper then return "" end
+  if copper < 0 then return "-" .. SPP:FormatMoney(-copper) end
+  return "+" .. SPP:FormatMoney(copper)
+end
+
 local function setRowRecipe(row, recipe, skill)
   row.recipe = recipe
   if not recipe then row:Hide() return end
@@ -197,6 +221,19 @@ local function setRowRecipe(row, recipe, skill)
   row.name:SetTextColor(color[1], color[2], color[3])
   row.range:SetText(string.format("%d / %d / %d / %d", recipe[SPP.R.ORANGE], recipe[SPP.R.YELLOW], recipe[SPP.R.GREEN], recipe[SPP.R.GRAY]))
   row.source:SetText(SPP.Data:GetSourceSummary(recipe, SPP.UI.expansion, SPP.UI.phase))
+  if row.profit then
+    local profit = SPP.Price:GetRecipeProfit(recipe, { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase })
+    if profit then
+      row.profit:SetText(formatSignedMoney(profit))
+      if profit >= 0 then
+        row.profit:SetTextColor(0.45, 1, 0.45)
+      else
+        row.profit:SetTextColor(1, 0.35, 0.25)
+      end
+    else
+      row.profit:SetText("")
+    end
+  end
   row.icon:SetTexture(recipeIcon(recipe))
   row.mapSources = SPP.Data:GetMappableSources(recipe, SPP.UI.expansion, SPP.UI.phase)
   row.map:SetText(#row.mapSources > 1 and "Sources" or "Map")
@@ -234,9 +271,13 @@ function SPP.UI:CreateRecipeRow(parent, index)
   row.range:SetJustifyH("LEFT")
   row.source = label(row, "")
   row.source:SetPoint("LEFT", 432, 0)
-  row.source:SetPoint("RIGHT", -66, 0)
+  row.source:SetPoint("RIGHT", -176, 0)
   row.source:SetHeight(28)
   row.source:SetJustifyH("LEFT")
+  row.profit = label(row, "")
+  row.profit:SetPoint("RIGHT", -68, 0)
+  row.profit:SetWidth(104)
+  row.profit:SetJustifyH("RIGHT")
   row.map = button(row, "Map", 60, 20)
   row.map:SetPoint("RIGHT", -2, 0)
   row.map:SetScript("OnClick", function()
@@ -264,9 +305,23 @@ function SPP.UI:CreateRecipeRow(parent, index)
     for i = 1, #reagents, 2 do
       GameTooltip:AddDoubleLine(SPP.Data:GetItemName(reagents[i]), "x" .. reagents[i + 1], 1, 0.82, 0, 1, 1, 1)
     end
-    local cost = SPP.Price:GetRecipeCost(recipe, { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase })
+    local priceOptions = { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase }
+    local cost = SPP.Price:GetRecipeCost(recipe, priceOptions)
     GameTooltip:AddLine(" ")
     GameTooltip:AddDoubleLine("Craft cost", SPP:FormatMoney(cost), 0.7, 0.8, 1, 1, 1, 1)
+    local profit, details = SPP.Price:GetRecipeProfit(recipe, priceOptions)
+    if profit and details then
+      GameTooltip:AddDoubleLine("AH value (after 5% cut)", SPP:FormatMoney(details.netRevenue), 0.7, 0.8, 1, 1, 1, 1)
+      local marginText = details.margin and string.format(" (%.0f%%)", details.margin * 100) or ""
+      local r, g, b = profit >= 0 and 0.45 or 1, profit >= 0 and 1 or 0.35, profit >= 0 and 0.45 or 0.25
+      GameTooltip:AddDoubleLine("Net profit", formatSignedMoney(profit) .. marginText, 0.7, 0.8, 1, r, g, b)
+    end
+    local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
+      and SPP.Client:GetCharactersKnowingRecipe(recipe[SPP.R.SPELL]) or {}
+    if #crafters > 0 then
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine("Known by: " .. table.concat(crafters, ", "), 0.45, 1, 0.75, true)
+    end
     GameTooltip:Show()
   end)
   row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -363,6 +418,11 @@ function SPP.UI:CreatePlanRow(parent, index)
     end
     if self.step.craftTimeEstimated then
       GameTooltip:AddLine("Time uses the 3-second fallback because the client did not expose this recipe's cast time.", 0.75, 0.75, 0.75, true)
+    end
+    local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
+      and SPP.Client:GetCharactersKnowingRecipe(self.step.recipe[SPP.R.SPELL]) or {}
+    if #crafters > 0 then
+      GameTooltip:AddLine("Known by: " .. table.concat(crafters, ", "), 0.45, 1, 0.75, true)
     end
     GameTooltip:Show()
   end)
@@ -804,6 +864,7 @@ function SPP.UI:SavePlan(plan)
   ColeProfessionPlannerDB.savedPlans = ColeProfessionPlannerDB.savedPlans or {}
   ColeProfessionPlannerDB.savedPlans[plan.profession] = saved
   ColeProfessionPlannerDB.lastPlanProfession = plan.profession
+  if SPP.Companion and SPP.Companion.Update then SPP.Companion:Update() end
 end
 
 function SPP.UI:Create()
@@ -920,11 +981,20 @@ function SPP.UI:Create()
     self.offset = math.max(0, math.min(math.max(0, count - 12), self.offset - delta * 3))
     self:UpdateBrowserRows()
   end)
-  self.search = editBox(self.browserPanel, 240, false)
+  self.search = editBox(self.browserPanel, 154, false)
   self.search:SetPoint("TOPLEFT", 4, -2)
   self.search:SetScript("OnTextChanged", function() self.offset = 0 self:UpdateBrowser() end)
   self.search:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
   self.search:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
+  self.browserSort = self.browserSort or "skill"
+  self.browserSortButton = button(self.browserPanel, "Sort: Skill", 84, 22)
+  self.browserSortButton:SetPoint("LEFT", self.search, "RIGHT", 6, 0)
+  self.browserSortButton:SetScript("OnClick", function(control)
+    self.browserSort = self.browserSort == "profit" and "skill" or "profit"
+    control:SetText(self.browserSort == "profit" and "Sort: Profit" or "Sort: Skill")
+    self.offset = 0
+    self:UpdateBrowser()
+  end)
   local rangeHeader = label(self.browserPanel, "Orange / Yellow / Green / Gray")
   rangeHeader:SetPoint("TOPLEFT", 256, -7)
   rangeHeader:SetSize(174, 18)
@@ -933,6 +1003,10 @@ function SPP.UI:Create()
   sourceHeader:SetPoint("TOPLEFT", 440, -7)
   sourceHeader:SetSize(250, 18)
   sourceHeader:SetJustifyH("LEFT")
+  local profitHeader = label(self.browserPanel, "Net profit")
+  profitHeader:SetPoint("TOPRIGHT", -76, -7)
+  profitHeader:SetSize(104, 18)
+  profitHeader:SetJustifyH("RIGHT")
   self.recipeRows = {}
   for i = 1, 12 do self.recipeRows[i] = self:CreateRecipeRow(self.browserPanel, i) end
   self.browserCount = label(self.browserPanel, "")
@@ -1021,7 +1095,8 @@ function SPP.UI:Create()
   self.openProfessionButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self:UpdateProfessionButton()
 
-  self.expansionMenu = dropdown(self.settingsPanel, 174, function() return EXPANSIONS end, function(value)
+  local expansionChoices = client.isForever and { "WoW Forever" } or EXPANSIONS
+  self.expansionMenu = dropdown(self.settingsPanel, 174, function() return expansionChoices end, function(value)
     self.expansion = value
     self.phase = SPP.Client:GetDefaultPhase(value)
     if self.phaseMenu then
@@ -1033,7 +1108,7 @@ function SPP.UI:Create()
   end)
   self.expansionMenu:SetPoint("TOPLEFT", 0, -70)
   UIDropDownMenu_SetSelectedValue(self.expansionMenu, self.expansion)
-  UIDropDownMenu_SetText(self.expansionMenu, EXPANSIONS[self.expansion])
+  UIDropDownMenu_SetText(self.expansionMenu, expansionChoices[self.expansion] or EXPANSIONS[self.expansion])
 
   self.phaseMenu = dropdown(self.settingsPanel, 174, function()
     local maxPhase = self.expansion == 1 and 6 or self.expansion == 2 and 5 or 4
@@ -1302,14 +1377,32 @@ function SPP.UI:UpdateBrowser()
   local query = self.search and self.search:GetText():lower() or ""
   for _, recipe in ipairs(SPP.Data.professions[self.profession] or {}) do
     if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], self.expansion, self.phase) then
-      local haystack = (recipe[SPP.R.NAME] .. " " .. SPP.Data:GetSourceSummary(recipe, self.expansion, self.phase)):lower()
+      local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
+        and SPP.Client:GetCharactersKnowingRecipe(recipe[SPP.R.SPELL]) or {}
+      local haystack = (recipe[SPP.R.NAME] .. " " .. SPP.Data:GetSourceSummary(recipe, self.expansion, self.phase)
+        .. (#crafters > 0 and (" " .. table.concat(crafters, " ")) or "")):lower()
       if query == "" or haystack:find(query, 1, true) then table.insert(self.filtered, recipe) end
     end
   end
-  table.sort(self.filtered, function(a, b)
-    if a[SPP.R.LEARN] == b[SPP.R.LEARN] then return a[SPP.R.NAME] < b[SPP.R.NAME] end
-    return a[SPP.R.LEARN] < b[SPP.R.LEARN]
-  end)
+  if self.browserSort == "profit" then
+    local priceOptions = { maxExpansion = self.expansion, maxPhase = self.phase }
+    local profitBySpell = {}
+    for _, recipe in ipairs(self.filtered) do
+      profitBySpell[recipe[SPP.R.SPELL]] = SPP.Price:GetRecipeProfit(recipe, priceOptions)
+    end
+    table.sort(self.filtered, function(a, b)
+      local pa, pb = profitBySpell[a[SPP.R.SPELL]], profitBySpell[b[SPP.R.SPELL]]
+      if (pa ~= nil) ~= (pb ~= nil) then return pa ~= nil end
+      if pa and pb and pa ~= pb then return pa > pb end
+      if a[SPP.R.LEARN] == b[SPP.R.LEARN] then return a[SPP.R.NAME] < b[SPP.R.NAME] end
+      return a[SPP.R.LEARN] < b[SPP.R.LEARN]
+    end)
+  else
+    table.sort(self.filtered, function(a, b)
+      if a[SPP.R.LEARN] == b[SPP.R.LEARN] then return a[SPP.R.NAME] < b[SPP.R.NAME] end
+      return a[SPP.R.LEARN] < b[SPP.R.LEARN]
+    end)
+  end
   self.offset = math.min(self.offset, math.max(0, #self.filtered - 12))
   self:UpdateBrowserRows()
 end
@@ -1323,7 +1416,7 @@ end
 function SPP.UI:BuildPlan()
   self.planError:SetTextColor(1, 0.35, 0.25)
   local fromSkill = tonumber(self.fromBox:GetText()) or 1
-  local toSkill = tonumber(self.toBox:GetText()) or 375
+  local toSkill = tonumber(self.toBox:GetText()) or (self.expansion == 1 and 300 or 375)
   local options = self:GetPricingOptions()
   local candidateItems
   if self.useBags:GetChecked() or self.useAlts:GetChecked() then
@@ -1495,10 +1588,24 @@ function SPP.UI:UpdatePriceFreshness()
   end
 end
 
-function SPP.UI:OnAuctionPricesUpdated(count, isCraftShopping)
+function SPP.UI:OnVanillaScanProgress(done, total, itemName)
+  if not self.frame then return end
+  local message = string.format("Scanning Blizzard AH: %d/%d (%s)...", done or 0, total or 0, itemName or "")
+  if self.planError then
+    self.planError:SetTextColor(0.55, 0.85, 1)
+    self.planError:SetText(message)
+  end
+  if self.shoppingStatus then
+    self.shoppingStatus:SetTextColor(0.55, 0.85, 1)
+    self.shoppingStatus:SetText(message)
+  end
+end
+
+function SPP.UI:OnAuctionPricesUpdated(count, isCraftShopping, sourceLabel)
   if isCraftShopping or not self.frame then return end
   self:BuildPlan()
-  local message = string.format("Updated quantity pricing for %d auction items and recalculated the route.", count or 0)
+  local via = sourceLabel and (" via " .. sourceLabel) or ""
+  local message = string.format("Updated quantity pricing for %d auction items%s and recalculated the route.", count or 0, via)
   self.planError:SetTextColor(0.45, 1, 0.45)
   self.planError:SetText(message)
   self.shoppingStatus:SetTextColor(0.45, 1, 0.45)

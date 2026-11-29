@@ -1,0 +1,392 @@
+SPP.Companion = SPP.Companion or {}
+
+local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+local function label(parent, text, template)
+  local font = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
+  font:SetText(text or "")
+  return font
+end
+
+local function constrainLine(fontString, height, maxLines, wordWrap)
+  fontString:SetHeight(height)
+  if fontString.SetWordWrap then fontString:SetWordWrap(wordWrap == true) end
+  if fontString.SetNonSpaceWrap then fontString:SetNonSpaceWrap(false) end
+  if fontString.SetMaxLines then fontString:SetMaxLines(maxLines or 1) end
+end
+
+local function button(parent, text, width, height)
+  local control = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  control:SetSize(width, height or 22)
+  control:SetText(text)
+  return control
+end
+
+local function spellIdFromLink(link)
+  return link and tonumber(link:match("enchant:(%d+)") or link:match("spell:(%d+)")) or nil
+end
+
+function SPP.Companion:IsEnabled()
+  if not ColeProfessionPlannerDB then return true end
+  return ColeProfessionPlannerDB.companionEnabled ~= false
+end
+
+function SPP.Companion:SetEnabled(enabled)
+  if ColeProfessionPlannerDB then
+    ColeProfessionPlannerDB.companionEnabled = enabled == true
+  end
+  if not enabled and self.frame then
+    self.frame:Hide()
+  elseif enabled and self.activeParent and self.activeParent.IsShown and self.activeParent:IsShown() then
+    self:Attach(self.activeParent, self.activeMode)
+  end
+  return self:IsEnabled()
+end
+
+function SPP.Companion:DetectOpenProfession(mode)
+  if mode == "craft" and GetCraftDisplaySkillLine then
+    local name, rank, maxRank = GetCraftDisplaySkillLine()
+    local key = SPP.Client:GetProfessionKeyByNameOrId(name)
+    if key then return key, name, rank or 0, maxRank or 0 end
+  end
+  if C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo then
+    local ok, info = pcall(C_TradeSkillUI.GetBaseProfessionInfo)
+    if ok and type(info) == "table" and info.professionID then
+      local key = SPP.Client:GetProfessionKeyByNameOrId(info.professionID)
+        or SPP.Client:GetProfessionKeyByNameOrId(info.professionName)
+      if key then
+        return key, info.professionName or key, info.skillLevel or 0, info.maxSkillLevel or 0
+      end
+    end
+  end
+  if GetTradeSkillLine then
+    local name, rank, maxRank = GetTradeSkillLine()
+    local key = SPP.Client:GetProfessionKeyByNameOrId(name)
+    if key then return key, name, rank or 0, maxRank or 0 end
+  end
+  return nil
+end
+
+function SPP.Companion:GetPlanForProfession(profession)
+  if not profession then return nil end
+  if SPP.UI and SPP.UI.plan and not SPP.UI.plan.priceDiscovery and SPP.UI.plan.profession == profession then
+    return SPP.UI.plan
+  end
+  local savedPlans = ColeProfessionPlannerDB and ColeProfessionPlannerDB.savedPlans
+  if savedPlans and savedPlans[profession] then
+    return SPP.Planner:RestorePlan(savedPlans[profession])
+  end
+  return nil
+end
+
+function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts)
+  if not plan or not plan.steps or #plan.steps == 0 then return nil, nil, nil end
+  bagCounts = bagCounts or {}
+  local skill = currentSkill or plan.fromSkill or 1
+  if plan.toSkill and skill >= plan.toSkill then
+    return nil, #plan.steps, nil, true
+  end
+  for index, step in ipairs(plan.steps) do
+    if step.mandatory then
+      local output = step.recipe and step.recipe[SPP.R.OUTPUT]
+      local alreadyOwned = output and (bagCounts[output] or 0) >= 1
+      local stillNeeded = not alreadyOwned and ((step.skillGain or 0) == 0 and skill <= (step.fromSkill or 0)
+        or (step.skillGain or 0) > 0 and skill < (step.toSkill or 0))
+      if stillNeeded then
+        return step, index, plan.steps[index + 1], false
+      end
+    elseif skill < (step.toSkill or 0) then
+      return step, index, plan.steps[index + 1], false
+    end
+  end
+  return nil, #plan.steps, nil, true
+end
+
+function SPP.Companion:EstimateRemainingCrafts(step, currentSkill)
+  if not step or not step.recipe then return 1 end
+  if step.mandatory then return 1 end
+  local fromSkill = math.max(step.fromSkill or 1, currentSkill or step.fromSkill or 1)
+  local toSkill = step.toSkill or fromSkill
+  if fromSkill >= toSkill then return 0 end
+  local crafts = 0
+  for skill = fromSkill, toSkill - 1 do
+    local chance = SPP.Data:GetSkillupChance(step.recipe, skill)
+    if chance > 0 then crafts = crafts + (1 / chance) end
+  end
+  return math.max(1, math.ceil(crafts))
+end
+
+function SPP.Companion:SelectRecipeInWindow(recipe, mode)
+  if not recipe then return false, "No active route recipe" end
+  local targetSpell = recipe[SPP.R.SPELL]
+  local targetName = recipe[SPP.R.NAME]
+
+  if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe and ProfessionsFrame and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() then
+    local ok = pcall(C_TradeSkillUI.OpenRecipe, targetSpell)
+    if ok then return true, "Selected " .. targetName end
+  end
+
+  if mode == "craft" and GetNumCrafts and GetCraftInfo and SelectCraft then
+    for index = 1, GetNumCrafts() do
+      local name, _, craftType = GetCraftInfo(index)
+      if name and craftType ~= "header" then
+        local spellId = spellIdFromLink(GetCraftRecipeLink and GetCraftRecipeLink(index))
+        if spellId == targetSpell or name == targetName then
+          SelectCraft(index)
+          if CraftFrame_SetSelection then pcall(CraftFrame_SetSelection, index) end
+          return true, "Selected " .. targetName
+        end
+      end
+    end
+  elseif GetNumTradeSkills and GetTradeSkillInfo and SelectTradeSkill then
+    for index = 1, GetNumTradeSkills() do
+      local name, skillType = GetTradeSkillInfo(index)
+      if name and skillType ~= "header" then
+        local spellId = spellIdFromLink(GetTradeSkillRecipeLink and GetTradeSkillRecipeLink(index))
+        if spellId == targetSpell or name == targetName then
+          SelectTradeSkill(index)
+          if TradeSkillFrame_SetSelection then pcall(TradeSkillFrame_SetSelection, index) end
+          return true, "Selected " .. targetName
+        end
+      end
+    end
+  end
+  return false, targetName .. " is not learned or filtered out in the profession window"
+end
+
+function SPP.Companion:CreateFrame(parent)
+  if self.frame then return self.frame end
+  local frame = CreateFrame("Frame", "ColeProfessionPlannerCompanionFrame", parent or UIParent,
+    BackdropTemplateMixin and "BackdropTemplate" or nil)
+  self.frame = frame
+  frame:SetSize(268, 266)
+  frame:SetClampedToScreen(true)
+  frame:EnableMouse(true)
+  frame:SetBackdrop({
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 20,
+    insets = { left = 6, right = 6, top = 6, bottom = 6 }
+  })
+  frame:SetBackdropColor(0.025, 0.03, 0.025, 1)
+  frame:SetBackdropBorderColor(0.45, 0.48, 0.42, 1)
+  local bg = frame:CreateTexture(nil, "BACKGROUND")
+  bg:SetPoint("TOPLEFT", 7, -7)
+  bg:SetPoint("BOTTOMRIGHT", -7, 7)
+  bg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  bg:SetVertexColor(0.012, 0.016, 0.012, 0.97)
+
+  frame.title = label(frame, "Cole Guide", "GameFontNormal")
+  frame.title:SetPoint("TOPLEFT", 14, -14)
+  frame.title:SetPoint("TOPRIGHT", -34, -14)
+  frame.title:SetJustifyH("LEFT")
+  constrainLine(frame.title, 16, 1, false)
+
+  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -3, -3)
+  close:SetScript("OnClick", function()
+    SPP.Companion:SetEnabled(false)
+    print("|cff75c94fCole:|r docked guide hidden. Use /cole guide to restore it.")
+  end)
+
+  frame.progress = label(frame, "", "GameFontDisableSmall")
+  frame.progress:SetPoint("TOPLEFT", 14, -33)
+  frame.progress:SetPoint("TOPRIGHT", -14, -33)
+  frame.progress:SetJustifyH("LEFT")
+  constrainLine(frame.progress, 14, 1, false)
+
+  frame.icon = frame:CreateTexture(nil, "ARTWORK")
+  frame.icon:SetSize(28, 28)
+  frame.icon:SetPoint("TOPLEFT", 14, -54)
+
+  frame.recipeName = label(frame, "", "GameFontHighlight")
+  frame.recipeName:SetPoint("TOPLEFT", 48, -54)
+  frame.recipeName:SetPoint("TOPRIGHT", -14, -54)
+  frame.recipeName:SetJustifyH("LEFT")
+  constrainLine(frame.recipeName, 16, 1, false)
+
+  frame.stepMeta = label(frame, "", "GameFontNormalSmall")
+  frame.stepMeta:SetPoint("TOPLEFT", 48, -71)
+  frame.stepMeta:SetPoint("TOPRIGHT", -14, -71)
+  frame.stepMeta:SetJustifyH("LEFT")
+  constrainLine(frame.stepMeta, 14, 1, false)
+
+  frame.actionNote = label(frame, "", "GameFontHighlightSmall")
+  frame.actionNote:SetPoint("TOPLEFT", 14, -90)
+  frame.actionNote:SetPoint("TOPRIGHT", -14, -90)
+  frame.actionNote:SetJustifyH("LEFT")
+  constrainLine(frame.actionNote, 16, 1, false)
+
+  frame.reagentRows = {}
+  for index = 1, 4 do
+    local row = CreateFrame("Frame", nil, frame)
+    row:SetHeight(16)
+    row:SetPoint("TOPLEFT", 14, -110 - ((index - 1) * 18))
+    row:SetPoint("TOPRIGHT", -14, -110 - ((index - 1) * 18))
+    row.name = label(row, "", "GameFontHighlightSmall")
+    row.name:SetPoint("LEFT", 0, 0)
+    row.name:SetPoint("RIGHT", -62, 0)
+    row.name:SetJustifyH("LEFT")
+    constrainLine(row.name, 14, 1, false)
+    row.count = label(row, "", "GameFontHighlightSmall")
+    row.count:SetPoint("RIGHT", 0, 0)
+    row.count:SetWidth(60)
+    row.count:SetJustifyH("RIGHT")
+    constrainLine(row.count, 14, 1, false)
+    row:Hide()
+    table.insert(frame.reagentRows, row)
+  end
+
+  frame.nextStep = label(frame, "", "GameFontDisableSmall")
+  frame.nextStep:SetPoint("TOPLEFT", 14, -188)
+  frame.nextStep:SetPoint("TOPRIGHT", -14, -188)
+  frame.nextStep:SetJustifyH("LEFT")
+  constrainLine(frame.nextStep, 26, 2, true)
+
+  frame.selectButton = button(frame, "Select recipe", 116, 22)
+  frame.selectButton:SetPoint("BOTTOMLEFT", 14, 14)
+  frame.selectButton:SetScript("OnClick", function()
+    local ok, message = SPP.Companion:SelectRecipeInWindow(frame.activeRecipe, SPP.Companion.activeMode)
+    if not ok and message then print("|cff75c94fCole:|r " .. message) end
+  end)
+
+  frame.plannerButton = button(frame, "Open Planner", 116, 22)
+  frame.plannerButton:SetPoint("BOTTOMRIGHT", -14, 14)
+  frame.plannerButton:SetScript("OnClick", function()
+    if SPP.UI and SPP.UI.Toggle then SPP.UI:Toggle() end
+  end)
+
+  frame:Hide()
+  return frame
+end
+
+function SPP.Companion:Update()
+  if not self:IsEnabled() or not self.activeParent then
+    if self.frame then self.frame:Hide() end
+    return false
+  end
+  if self.activeParent.IsShown and not self.activeParent:IsShown() then
+    if self.frame then self.frame:Hide() end
+    return false
+  end
+
+  local profession, displayName, rank, maxRank = self:DetectOpenProfession(self.activeMode)
+  if not profession then
+    if self.frame then self.frame:Hide() end
+    return false
+  end
+
+  local frame = self:CreateFrame(self.activeParent)
+  frame:SetParent(self.activeParent)
+  frame:ClearAllPoints()
+  frame:SetPoint("TOPLEFT", self.activeParent, "TOPRIGHT", 4, -12)
+  if frame.SetFrameLevel and self.activeParent.GetFrameLevel then
+    frame:SetFrameLevel(self.activeParent:GetFrameLevel() + 10)
+  end
+
+  frame.title:SetText(string.format("Cole Guide - %s (%d/%d)", displayName or profession, rank or 0, maxRank or 0))
+  local plan = self:GetPlanForProfession(profession)
+  if not plan then
+    frame.activeRecipe = nil
+    frame.progress:SetText("No saved leveling route for this profession")
+    frame.icon:SetTexture(UNKNOWN_ICON)
+    frame.recipeName:SetText("Open Planner to calculate a route")
+    frame.stepMeta:SetText("")
+    frame.actionNote:SetTextColor(0.8, 0.8, 0.8)
+    frame.actionNote:SetText("Saved routes appear here automatically.")
+    for _, row in ipairs(frame.reagentRows) do row:Hide() end
+    frame.nextStep:SetText("")
+    frame.selectButton:SetEnabled(false)
+    frame:Show()
+    return true
+  end
+
+  local bagCounts = SPP.Inventory:GetBagCounts()
+  local step, stepIndex, nextStep, completed = self:GetActiveStep(plan, rank, bagCounts)
+  if completed or not step then
+    frame.activeRecipe = nil
+    frame.progress:SetText(string.format("Target %d reached!", plan.toSkill or rank or 0))
+    frame.icon:SetTexture(UNKNOWN_ICON)
+    frame.recipeName:SetText("Route completed")
+    frame.stepMeta:SetText("Calculate a new target in Planner")
+    frame.actionNote:SetTextColor(0.45, 1, 0.45)
+    frame.actionNote:SetText("All planned steps are complete.")
+    for _, row in ipairs(frame.reagentRows) do row:Hide() end
+    frame.nextStep:SetText("")
+    frame.selectButton:SetEnabled(false)
+    frame:Show()
+    return true
+  end
+
+  local recipe = step.recipe
+  frame.activeRecipe = recipe
+  local remainingCrafts = self:EstimateRemainingCrafts(step, rank)
+  frame.progress:SetText(string.format("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
+  local texture = SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]])
+    or UNKNOWN_ICON
+  frame.icon:SetTexture(texture)
+  frame.recipeName:SetText(recipe[SPP.R.NAME])
+  frame.stepMeta:SetText(string.format("Skill %d -> %d  |  ~%d craft%s",
+    math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0, remainingCrafts, remainingCrafts == 1 and "" or "s"))
+
+  local spellId = recipe[SPP.R.SPELL]
+  local known = (SPP.UI and SPP.UI.knownRecipes and SPP.UI.knownRecipes[spellId])
+    or (IsSpellKnown and IsSpellKnown(spellId))
+    or (IsPlayerSpell and IsPlayerSpell(spellId))
+  if known then
+    frame.actionNote:SetTextColor(0.45, 1, 0.45)
+    frame.actionNote:SetText("Ready to craft")
+  elseif step.acquisitionKind == "trainer" then
+    frame.actionNote:SetTextColor(1, 0.82, 0.2)
+    frame.actionNote:SetText("Train recipe from profession trainer")
+  elseif step.acquisitionKind == "owned" then
+    frame.actionNote:SetTextColor(1, 0.82, 0.2)
+    frame.actionNote:SetText("Learn recipe item from your bags")
+  elseif step.acquisitionKind == "vendor" or step.acquisitionKind == "auction" then
+    frame.actionNote:SetTextColor(1, 0.55, 0.25)
+    frame.actionNote:SetText("Buy & learn: " .. SPP.Data:GetItemName(step.recipeItem or step.acquisitionItem))
+  else
+    frame.actionNote:SetTextColor(0.85, 0.88, 0.82)
+    frame.actionNote:SetText("Craft to advance skill")
+  end
+
+  local reagents = recipe[SPP.R.REAGENTS] or {}
+  local reagentCount = math.floor(#reagents / 2)
+  for index, row in ipairs(frame.reagentRows) do
+    if index <= reagentCount then
+      local itemId = reagents[(index - 1) * 2 + 1]
+      local perCraft = reagents[(index - 1) * 2 + 2]
+      local needed = perCraft * remainingCrafts
+      local have = bagCounts[itemId] or 0
+      row.name:SetText(SPP.Data:GetItemName(itemId))
+      row.count:SetText(string.format("%d/%d", have, needed))
+      if have >= needed then
+        row.count:SetTextColor(0.45, 1, 0.45)
+      elseif have >= perCraft then
+        row.count:SetTextColor(1, 0.82, 0.2)
+      else
+        row.count:SetTextColor(1, 0.35, 0.25)
+      end
+      row:Show()
+    else
+      row:Hide()
+    end
+  end
+
+  if nextStep and nextStep.recipe then
+    frame.nextStep:SetText(string.format("Next (%d-%d): %s",
+      nextStep.fromSkill or 0, nextStep.toSkill or 0, nextStep.recipe[SPP.R.NAME]))
+  else
+    frame.nextStep:SetText("Final step of the planned route.")
+  end
+
+  frame.selectButton:SetEnabled(known == true)
+  frame:Show()
+  return true
+end
+
+function SPP.Companion:Attach(parent, mode)
+  if not parent then return false end
+  self.activeParent = parent
+  self.activeMode = mode or "trade"
+  return self:Update()
+end

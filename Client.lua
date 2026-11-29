@@ -44,13 +44,20 @@ end
 function SPP.Client:Detect()
   local version, build, buildDate, interface = GetBuildInfo()
   local season = C_Seasons and C_Seasons.GetActiveSeason and C_Seasons.GetActiveSeason() or nil
-  local expansion = WOW_PROJECT_ID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC and 2 or 1
+  local isForever = (WOW_PROJECT_FOREVER_ERA and WOW_PROJECT_ID == WOW_PROJECT_FOREVER_ERA)
+    or (interface and interface >= 16000 and interface < 17000)
+    or (type(version) == "string" and version:match("^1%.60%.")) ~= nil
+  local expansion = (not isForever and WOW_PROJECT_ID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC) and 2 or 1
   local phase = expansion == 2 and 5 or 6
   local phaseBasis = "client family default"
 
-  local isTbcAnniversaryBuild = expansion == 2 and interface and interface >= 20505 and interface < 20600
-  local isAnniversary = season == 11 or isTbcAnniversaryBuild
-  if isAnniversary then
+  local isTbcAnniversaryBuild = not isForever and expansion == 2 and interface and interface >= 20505 and interface < 20600
+  local isAnniversary = not isForever and (season == 11 or isTbcAnniversaryBuild)
+  if isForever then
+    expansion = 1
+    phase = 6
+    phaseBasis = "WoW Forever client"
+  elseif isAnniversary then
     if expansion == 2 then
       phase, phaseBasis = getAnniversaryPhase(interface)
     else
@@ -67,7 +74,9 @@ function SPP.Client:Detect()
     version = version, build = build, buildDate = buildDate, interface = interface,
     projectId = WOW_PROJECT_ID, seasonId = season, expansion = expansion, phase = phase,
     phaseBasis = phaseBasis, maxSkill = expansion == 2 and 375 or 300,
-    label = expansion == 2 and (isAnniversary and "TBC Anniversary" or "Burning Crusade Classic") or "Classic"
+    isForever = isForever,
+    label = isForever and "WoW Forever"
+      or (expansion == 2 and (isAnniversary and "TBC Anniversary" or "Burning Crusade Classic") or "Classic")
   }
   return self.info
 end
@@ -155,6 +164,78 @@ end
 
 function SPP.Client:HasAvailableProfession(profession)
   return self:GetAvailableProfessions()[profession] == true
+end
+
+function SPP.Client:RecordCharacterRecipes(knownRecipes)
+  if not ColeProfessionPlannerDB or type(knownRecipes) ~= "table" then return false end
+  local name, realm, faction = characterIdentity()
+  if not name or not realm then return false end
+  ColeProfessionPlannerDB.characterRecipes = ColeProfessionPlannerDB.characterRecipes or {}
+  local key = name .. "-" .. realm
+  local existing = ColeProfessionPlannerDB.characterRecipes[key]
+  local recipes = existing and type(existing.recipes) == "table" and existing.recipes or {}
+  local count = 0
+  for spellId, known in pairs(knownRecipes) do
+    if known and type(spellId) == "number" then
+      recipes[spellId] = true
+      count = count + 1
+    end
+  end
+  if count == 0 and not existing then return false end
+  ColeProfessionPlannerDB.characterRecipes[key] = {
+    name = name, realm = realm, faction = faction, recipes = recipes,
+    updatedAt = getCurrentTime()
+  }
+  return true
+end
+
+function SPP.Client:GetCharactersKnowingRecipe(spellId)
+  if not spellId then return {} end
+  local currentName, currentRealm, faction = characterIdentity()
+  local realms = connectedRealms(currentRealm)
+  local found, seen = {}, {}
+  local function addChar(charName, charRealm)
+    if not charName then return end
+    local label = (charRealm and currentRealm and charRealm ~= currentRealm)
+      and (charName .. "-" .. charRealm) or charName
+    if not seen[label] then
+      seen[label] = true
+      table.insert(found, label)
+    end
+  end
+  if currentName and ((SPP.UI and SPP.UI.knownRecipes and SPP.UI.knownRecipes[spellId])
+    or (IsSpellKnown and IsSpellKnown(spellId))
+    or (IsPlayerSpell and IsPlayerSpell(spellId))) then
+    addChar(currentName, currentRealm)
+  end
+  for _, character in pairs(ColeProfessionPlannerDB and ColeProfessionPlannerDB.characterRecipes or {}) do
+    if type(character) == "table"
+      and realms[character.realm]
+      and (not faction or not character.faction or character.faction == faction)
+      and character.recipes and character.recipes[spellId] then
+      addChar(character.name, character.realm)
+    end
+  end
+  table.sort(found, function(a, b)
+    if a == currentName and b ~= currentName then return true end
+    if b == currentName and a ~= currentName then return false end
+    return a < b
+  end)
+  return found
+end
+
+function SPP.Client:GetProfessionKeyByNameOrId(nameOrId)
+  if type(nameOrId) == "number" then return PROFESSION_IDS[nameOrId] end
+  if type(nameOrId) ~= "string" then return nil end
+  local lowered = nameOrId:lower()
+  if FALLBACK_NAMES[lowered] then return lowered end
+  for key, fallback in pairs(FALLBACK_NAMES) do
+    if fallback:lower() == lowered then return key end
+  end
+  for key, details in pairs(self:GetProfessions()) do
+    if details.name and details.name:lower() == lowered then return key end
+  end
+  return nil
 end
 
 function SPP.Client:GetProfessionChoices()

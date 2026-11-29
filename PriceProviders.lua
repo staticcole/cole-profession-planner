@@ -1,5 +1,6 @@
 SPP.Price = SPP.Price or { cache = {}, craftCache = {}, choiceCache = {} }
 local CALLER = "ColeProfessionPlanner"
+local AH_CUT = 0.05
 local BULK_CRAFT_SAVINGS_THRESHOLD = 0.15
 local BULK_LEATHER_UPGRADES = {
   [20648] = true, -- Light Leather -> Medium Leather
@@ -59,6 +60,10 @@ function SPP.Price:GetAuctionPrice(itemId)
     local ok, value = pcall(Auctionator.Database.GetPrice, itemId)
     if ok and validPrice(value) then price, provider = value, "Auctionator" end
   end
+  if not price and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    local vanillaPrice = SPP.VanillaScanner:GetStoredPrice(itemId)
+    if validPrice(vanillaPrice) then price, provider = vanillaPrice, "Blizzard AH" end
+  end
 
   self.cache[itemId] = price or false
   self.cache[itemId .. "provider"] = provider
@@ -76,9 +81,16 @@ function SPP.Price:GetPlanAuctionAge(plan)
   local usesAuction, oldest = false, nil
   for itemId in pairs(plan and plan.shopping or {}) do
     local _, provider = self:GetUnitPrice(itemId)
-    if provider and provider:find("Auctionator", 1, true) then
+    if provider and (provider:find("Auctionator", 1, true) or provider == "Blizzard AH") then
       usesAuction = true
-      local age = provider == "Auctionator (quantity)" and 0 or self:GetAuctionAge(itemId)
+      local age
+      if provider == "Auctionator (quantity)" then
+        age = 0
+      elseif provider == "Blizzard AH" then
+        age = SPP.VanillaScanner and SPP.VanillaScanner:GetStoredPriceAgeDays(itemId) or 0
+      else
+        age = self:GetAuctionAge(itemId)
+      end
       if age and (not oldest or age > oldest) then oldest = age end
     end
   end
@@ -112,6 +124,33 @@ function SPP.Price:GetRecipeCost(recipe, options, visiting)
     total = total + price * quantity
   end
   return total, nil, cycled
+end
+
+function SPP.Price:GetRecipeProfit(recipe, options)
+  if not recipe then return nil end
+  local outputItem = recipe[SPP.R.OUTPUT]
+  if not outputItem then return nil end
+  local craftCost = self:GetRecipeCost(recipe, options)
+  if not craftCost then return nil end
+  local sellUnit, sellProvider = self:GetAuctionPrice(outputItem)
+  if not validPrice(sellUnit) then return nil end
+  local outputQty = recipe[SPP.R.OUTPUT_QTY] or 1
+  local grossRevenue = sellUnit * outputQty
+  local ahCut = grossRevenue * AH_CUT
+  local netRevenue = grossRevenue - ahCut
+  local profit = netRevenue - craftCost
+  local margin = craftCost > 0 and (profit / craftCost) or nil
+  return profit, {
+    craftCost = craftCost,
+    sellUnit = sellUnit,
+    outputQty = outputQty,
+    grossRevenue = grossRevenue,
+    ahCut = ahCut,
+    netRevenue = netRevenue,
+    profit = profit,
+    margin = margin,
+    provider = sellProvider
+  }
 end
 
 local function professionOptionKey(options)
@@ -250,7 +289,12 @@ function SPP.Price:GetProviderLabel()
   if Atr_GetAuctionBuyout and not Auctionator then table.insert(providers, "Auctionator") end
   if TSM_API or TSMAPI then table.insert(providers, "TSM") end
   if AucAdvanced then table.insert(providers, "Auctioneer") end
-  if #providers == 0 then return "Manual / vendor prices" end
+  if #providers == 0 then
+    if SPP.VanillaScanner and SPP.VanillaScanner.GetApiMode and SPP.VanillaScanner:GetApiMode() then
+      return "Blizzard AH (built-in)"
+    end
+    return "Manual / vendor prices"
+  end
   return table.concat(providers, ", ")
 end
 
@@ -264,6 +308,11 @@ function SPP.Price:GetProviderDiagnostics(itemId)
     else
       table.insert(result, name .. ": error - " .. tostring(value or detail))
     end
+  end
+
+  if SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    local vanillaPrice = SPP.VanillaScanner:GetStoredPrice(itemId)
+    addResult("Blizzard AH", true, vanillaPrice)
   end
 
   if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then

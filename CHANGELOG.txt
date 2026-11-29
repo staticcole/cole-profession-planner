@@ -1,6 +1,15 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.26-tbc
+----------
+
+- Added a built-in Blizzard Auction House scanner (VanillaScanner) supporting both modern C_AuctionHouse and classic QueryAuctionItems without requiring Auctionator, plus /cole scan and /cole scan stop.
+- Added WoW Forever client support (Interface 16001 / 1.60.1), C_TradeSkillUI and C_Item compatibility, and a dedicated wago.tools DB2 item and recipe sync pipeline.
+- Added a Crafting Profit & Margin calculator (with 5% AH cut and ROI%) in Recipe Library rows, tooltips, and a Sort: Profit toggle.
+- Added a cross-character Alt Recipe Book recording known recipes per character, displaying Known by in tooltips, filtering by alt name, and exposing /cole who <recipe>.
+- Added a Docked Mini-Guide companion panel beside profession windows showing the current route step, live bag reagent counts, one-click Select recipe, and /cole guide toggle.
+
 0.9.25-tbc
 ----------
 

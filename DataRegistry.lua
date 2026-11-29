@@ -105,7 +105,9 @@ function SPP.Data:GetProfessionNames()
 end
 
 function SPP.Data:GetItemName(itemId)
-  local name = GetItemInfo(itemId)
+  local name
+  if C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(itemId) end
+  if not name and GetItemInfo then name = GetItemInfo(itemId) end
   if name then return name end
   local item = SPP_ITEM_DATA and SPP_ITEM_DATA[itemId]
   return item and item[1] or ("Item " .. tostring(itemId))

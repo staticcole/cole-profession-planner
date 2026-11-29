@@ -9,6 +9,7 @@ addon:RegisterEvent("SKILL_LINES_CHANGED")
 addon:RegisterEvent("MERCHANT_SHOW")
 addon:RegisterEvent("MERCHANT_UPDATE")
 addon:RegisterEvent("AUCTION_HOUSE_SHOW")
+addon:RegisterEvent("BAG_UPDATE_DELAYED")
 
 local function currentTime()
   local serverTime = GetServerTime and GetServerTime() or nil
@@ -137,14 +138,65 @@ local function slashCommand(message)
       SPP.UI:Refresh()
     end
     print("|cff75c94fCole:|r phase " .. info.phase .. " (" .. info.phaseBasis .. ")")
+  elseif command == "scan" then
+    local action = rest:lower()
+    if action == "stop" or action == "cancel" then
+      local _, resultMessage = SPP.VanillaScanner:Cancel("stopped by user")
+      print("|cff75c94fCole:|r " .. resultMessage)
+      return
+    end
+    SPP.UI:Create()
+    local refreshPlan, buildMessage = SPP.UI:BuildFullRefreshPlan()
+    if not refreshPlan then
+      print("|cff75c94fCole:|r " .. (buildMessage or "Unable to build scan list"))
+      return
+    end
+    local scanPlan = SPP.Auctionator:GetRefreshPlan(refreshPlan)
+    scanPlan.preferVanillaScanner = true
+    local _, resultMessage = SPP.Auctionator:Search(scanPlan)
+    print("|cff75c94fCole:|r " .. (resultMessage or "Blizzard AH scan started"))
+  elseif command == "guide" then
+    local enabled = SPP.Companion:SetEnabled(not SPP.Companion:IsEnabled())
+    print("|cff75c94fCole:|r docked profession guide " .. (enabled and "enabled." or "hidden."))
+  elseif command == "who" or command == "crafters" then
+    local query = rest:lower()
+    if query == "" then
+      print("|cff75c94fCole:|r /cole who <recipe name or spellId>")
+      return
+    end
+    local numericSpell = tonumber(query)
+    local matches = 0
+    for profession, recipes in pairs(SPP.Data.professions) do
+      for _, recipe in ipairs(recipes) do
+        local spellId = recipe[SPP.R.SPELL]
+        if (numericSpell and spellId == numericSpell) or recipe[SPP.R.NAME]:lower():find(query, 1, true) then
+          local crafters = SPP.Client:GetCharactersKnowingRecipe(spellId)
+          if #crafters > 0 then
+            matches = matches + 1
+            if matches <= 10 then
+              print(string.format("|cff75c94fCole:|r %s (%s) -> %s",
+                recipe[SPP.R.NAME], profession, table.concat(crafters, ", ")))
+            end
+          end
+        end
+      end
+    end
+    if matches == 0 then
+      print("|cff75c94fCole:|r no recorded character knows a recipe matching '" .. rest .. "'.")
+    elseif matches > 10 then
+      print(string.format("|cff75c94fCole:|r ...and %d more matching recipes.", matches - 10))
+    end
   elseif command == "help" or command == "?" then
     print("|cff75c94fCole Profession Planner commands:|r")
     print("  /cole  - open or close the planner")
+    print("  /cole guide  - toggle docked profession mini-guide")
+    print("  /cole who <recipe>  - show which recorded characters can craft a recipe")
+    print("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)")
     print("  /cole list [search|clear]  - manage, search, or clear Cole Craft List")
     print("  /cole phase <1-6|auto>  - override or restore content phase")
     print("  /cole price <itemId> <12g34s56c>  - set manual unit price")
     print("  /cole clearprice <itemId>  - clear manual unit price")
-    print("  /cole pricecheck <itemId>  - inspect Auctionator and TSM prices")
+    print("  /cole pricecheck <itemId>  - inspect Blizzard AH, Auctionator, and TSM prices")
     print("  /cole minimap  - restore hidden minimap icon")
   else
     SPP.UI:Toggle()
@@ -201,7 +253,9 @@ addon:SetScript("OnEvent", function(_, event, name)
     ColeProfessionPlannerDB = ColeProfessionPlannerDB or SolProfessionPlannerDB or {}
     ColeProfessionPlannerDB.manualPrices = ColeProfessionPlannerDB.manualPrices or {}
     ColeProfessionPlannerDB.volumePrices = ColeProfessionPlannerDB.volumePrices or {}
+    ColeProfessionPlannerDB.vanillaPrices = ColeProfessionPlannerDB.vanillaPrices or {}
     ColeProfessionPlannerDB.savedPlans = ColeProfessionPlannerDB.savedPlans or {}
+    ColeProfessionPlannerDB.characterRecipes = ColeProfessionPlannerDB.characterRecipes or {}
     ColeProfessionPlannerDB.vendorRecipeStock = ColeProfessionPlannerDB.vendorRecipeStock or {}
     ColeProfessionPlannerDB.craftShopping = ColeProfessionPlannerDB.craftShopping or {}
     SPP.CraftList:Initialize()
@@ -225,10 +279,12 @@ addon:SetScript("OnEvent", function(_, event, name)
     local closeButton = TradeSkillFrameCloseButton or parent and parent.CloseButton
     addProfessionButton(parent, closeButton)
     SPP.CraftList:AttachProfessionButton(parent, "trade")
+    if SPP.Companion then SPP.Companion:Attach(parent, "trade") end
     if C_Timer and C_Timer.After then
       C_Timer.After(0, function()
         positionProfessionButton(parent, closeButton)
         SPP.CraftList:PositionProfessionButton(parent, "trade")
+        if SPP.Companion then SPP.Companion:Attach(parent, "trade") end
       end)
     end
   elseif event == "CRAFT_SHOW" then
@@ -237,26 +293,33 @@ addon:SetScript("OnEvent", function(_, event, name)
     local closeButton = CraftFrameCloseButton or parent and parent.CloseButton
     addProfessionButton(parent, closeButton)
     SPP.CraftList:AttachProfessionButton(parent, "craft")
+    if SPP.Companion then SPP.Companion:Attach(parent, "craft") end
     if C_Timer and C_Timer.After then
       C_Timer.After(0, function()
         positionProfessionButton(parent, closeButton)
         SPP.CraftList:PositionProfessionButton(parent, "craft")
+        if SPP.Companion then SPP.Companion:Attach(parent, "craft") end
       end)
     end
   elseif event == "TRADE_SKILL_UPDATE" and (ProfessionsFrame or TradeSkillFrame) then
     SPP.UI:CacheTradeSkillIcons()
     SPP.CraftList:AttachProfessionButton(ProfessionsFrame or TradeSkillFrame, "trade")
     SPP.CraftList:UpdateManager()
+    if SPP.Companion then SPP.Companion:Update() end
   elseif event == "CRAFT_UPDATE" and CraftFrame then
     SPP.UI:CacheTradeSkillIcons()
     SPP.CraftList:AttachProfessionButton(CraftFrame, "craft")
     SPP.CraftList:UpdateManager()
+    if SPP.Companion then SPP.Companion:Update() end
   elseif event == "SKILL_LINES_CHANGED" then
     SPP.Client:RecordCharacterProfessions()
     if SPP.UI.frame then
       SPP.UI:SyncProfessionSkill(SPP.UI.plan == nil)
       SPP.UI:Refresh()
     end
+    if SPP.Companion then SPP.Companion:Update() end
+  elseif event == "BAG_UPDATE_DELAYED" then
+    if SPP.Companion then SPP.Companion:Update() end
   elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
     scheduleVendorRecipeScan()
   elseif event == "AUCTION_HOUSE_SHOW" then

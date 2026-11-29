@@ -79,6 +79,32 @@ local function cheapestStackCost(tiers, needed)
   return costs[needed]
 end
 
+function SPP.Auctionator:RecordVolumeTiers(tiersByItem, requested, availableByItem)
+  ColeProfessionPlannerDB.volumePrices = ColeProfessionPlannerDB.volumePrices or {}
+  local captured = 0
+  for itemId, needed in pairs(requested or {}) do
+    local tiers = tiersByItem and tiersByItem[itemId]
+    if tiers and #tiers > 0 then
+      local requestedQuantity = math.ceil(needed)
+      local available = availableByItem and availableByItem[itemId] or 0
+      if available == 0 then
+        for _, tier in ipairs(tiers) do available = available + tier.quantity end
+      end
+      local total = cheapestStackCost(tiers, requestedQuantity)
+      ColeProfessionPlannerDB.volumePrices[itemId] = {
+        requested = requestedQuantity, available = available, total = total, timestamp = currentTime()
+      }
+      if total then captured = captured + 1 end
+    else
+      ColeProfessionPlannerDB.volumePrices[itemId] = {
+        requested = math.ceil(needed), available = 0, timestamp = currentTime()
+      }
+    end
+  end
+  SPP.Price:ClearCache()
+  return captured
+end
+
 function SPP.Auctionator:CaptureVolumePrices(results, plan)
   local requested = plan and plan.shopping or {}
   local tiersByItem = {}
@@ -97,28 +123,7 @@ function SPP.Auctionator:CaptureVolumePrices(results, plan)
       end
     end
   end
-
-  ColeProfessionPlannerDB.volumePrices = ColeProfessionPlannerDB.volumePrices or {}
-  local captured = 0
-  for itemId, needed in pairs(requested) do
-    local tiers = tiersByItem[itemId]
-    if tiers then
-      local requestedQuantity = math.ceil(needed)
-      local available = 0
-      for _, tier in ipairs(tiers) do available = available + tier.quantity end
-      local total = cheapestStackCost(tiers, requestedQuantity)
-      ColeProfessionPlannerDB.volumePrices[itemId] = {
-        requested = requestedQuantity, available = available, total = total, timestamp = currentTime()
-      }
-      if total then captured = captured + 1 end
-    else
-      ColeProfessionPlannerDB.volumePrices[itemId] = {
-        requested = math.ceil(needed), available = 0, timestamp = currentTime()
-      }
-    end
-  end
-  SPP.Price:ClearCache()
-  return captured
+  return self:RecordVolumeTiers(tiersByItem, requested)
 end
 
 function SPP.Auctionator:ReceiveEvent(eventName, results)
@@ -253,7 +258,9 @@ end
 
 function SPP.Auctionator:CreateList(plan, listName)
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
-  if not api or not api.CreateShoppingList then return false, "Auctionator Shopping List API is unavailable" end
+  if not api or not api.CreateShoppingList then
+    return false, "Auctionator is not installed; use Search at Auction House to scan via the Blizzard AH."
+  end
   local terms = self:GetSearchStrings(plan, true)
   if #terms == 0 then return false, "The route has nothing left to buy" end
   local suffix = plan.priceDiscovery and "price scan" or "materials"
@@ -262,15 +269,28 @@ function SPP.Auctionator:CreateList(plan, listName)
   return ok, ok and ("Created Auctionator list: " .. name) or tostring(message)
 end
 
+function SPP.Auctionator:HasAuctionatorSearch()
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  return api ~= nil and (api.MultiSearchAdvanced ~= nil or api.MultiSearchExact ~= nil)
+end
+
 function SPP.Auctionator:Search(plan)
   local rows, unresolved = self:GetShoppingRows(plan, true)
   if #unresolved > 0 then
     return false, "Missing item names for IDs: " .. table.concat(unresolved, ", ")
   end
   if #rows == 0 then return false, "All required materials are sold by vendors; no auction search is needed." end
-  local api = Auctionator and Auctionator.API and Auctionator.API.v1
-  if not api then return false, "Auctionator is not installed" end
   if not self:IsAuctionHouseOpen() then return false, "Open the Auction House before starting the search" end
+
+  local useVanilla = (plan and plan.preferVanillaScanner) or not self:HasAuctionatorSearch()
+  if useVanilla then
+    if SPP.VanillaScanner and SPP.VanillaScanner.GetApiMode and SPP.VanillaScanner:GetApiMode() then
+      return SPP.VanillaScanner:Start(plan)
+    end
+    return false, "Auctionator is not installed and Blizzard AH API is unavailable"
+  end
+
+  local api = Auctionator.API.v1
   self:RegisterSearchEvents()
   self.collecting = self.eventsRegistered or false
   local auctionShopping = {}

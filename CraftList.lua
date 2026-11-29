@@ -60,26 +60,59 @@ local function craftQuantity(inputBox)
   return math.max(1, math.floor(tonumber(value) or 1))
 end
 
-local function selectedTradeSkill()
-  if not GetTradeSkillSelectionIndex or not GetTradeSkillNumReagents then return nil end
-  local index = GetTradeSkillSelectionIndex()
-  if not index or index <= 0 then return nil end
-  local name, skillType = GetTradeSkillInfo(index)
-  if not name or skillType == "header" then return nil end
+local function selectedModernProfessionRecipe()
+  if not C_TradeSkillUI or not C_TradeSkillUI.GetRecipeSchematic then return nil end
+  local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+  local info = form and form.GetRecipeInfo and form:GetRecipeInfo() or nil
+  local recipeId = info and info.recipeID
+  if not recipeId then return nil end
+  local ok, schematic = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeId, false)
+  if not ok or type(schematic) ~= "table" then return nil end
   local reagents = {}
-  for reagentIndex = 1, GetTradeSkillNumReagents(index) do
-    local reagentName, _, quantity = GetTradeSkillReagentInfo(index, reagentIndex)
-    local link = GetTradeSkillReagentItemLink and GetTradeSkillReagentItemLink(index, reagentIndex)
-    local itemId = itemIdFromLink(link, reagentName)
-    if itemId and quantity and quantity > 0 then
-      table.insert(reagents, { itemId = itemId, quantity = quantity, name = reagentName })
+  for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+    if slot.required ~= false and slot.reagents and slot.reagents[1] then
+      local itemId = slot.reagents[1].itemID
+      local quantity = tonumber(slot.quantityRequired) or 0
+      if itemId and quantity > 0 then
+        table.insert(reagents, { itemId = itemId, quantity = quantity, name = SPP.Data:GetItemName(itemId) })
+      end
     end
   end
-  local recipeLink = GetTradeSkillRecipeLink and GetTradeSkillRecipeLink(index)
+  local createBox = ProfessionsFrame and ProfessionsFrame.CraftingPage
+    and ProfessionsFrame.CraftingPage.CreateMultipleInputBox
   return {
-    name = name, crafts = craftQuantity(TradeSkillInputBox), reagents = reagents,
-    spellId = recipeIdFromLink(recipeLink), icon = GetTradeSkillIcon and GetTradeSkillIcon(index)
+    name = schematic.name or info.name,
+    crafts = craftQuantity(createBox),
+    reagents = reagents,
+    spellId = recipeId,
+    icon = schematic.icon or info.icon
   }
+end
+
+local function selectedTradeSkill()
+  if GetTradeSkillSelectionIndex and GetTradeSkillNumReagents then
+    local index = GetTradeSkillSelectionIndex()
+    if index and index > 0 then
+      local name, skillType = GetTradeSkillInfo(index)
+      if name and skillType ~= "header" then
+        local reagents = {}
+        for reagentIndex = 1, GetTradeSkillNumReagents(index) do
+          local reagentName, _, quantity = GetTradeSkillReagentInfo(index, reagentIndex)
+          local link = GetTradeSkillReagentItemLink and GetTradeSkillReagentItemLink(index, reagentIndex)
+          local itemId = itemIdFromLink(link, reagentName)
+          if itemId and quantity and quantity > 0 then
+            table.insert(reagents, { itemId = itemId, quantity = quantity, name = reagentName })
+          end
+        end
+        local recipeLink = GetTradeSkillRecipeLink and GetTradeSkillRecipeLink(index)
+        return {
+          name = name, crafts = craftQuantity(TradeSkillInputBox), reagents = reagents,
+          spellId = recipeIdFromLink(recipeLink), icon = GetTradeSkillIcon and GetTradeSkillIcon(index)
+        }
+      end
+    end
+  end
+  return selectedModernProfessionRecipe()
 end
 
 local function selectedCraft()
@@ -259,12 +292,20 @@ function SPP.CraftList:OpenAtAuctionHouse()
   local plan = self:GetPlan()
   local rows = SPP.Auctionator:GetShoppingRows(plan, true)
   if #rows == 0 then return false, "Everything on the list is already owned or sold by vendors" end
-  local created, createMessage = SPP.Auctionator:CreateList(plan, LIST_NAME)
-  if not created then return false, createMessage end
+  local hasAuctionator = SPP.Auctionator.HasAuctionatorSearch and SPP.Auctionator:HasAuctionatorSearch()
+  if hasAuctionator then
+    local created, createMessage = SPP.Auctionator:CreateList(plan, LIST_NAME)
+    if not created then return false, createMessage end
+  end
   local searched, searchMessage = SPP.Auctionator:Search(plan)
   local recipeCount = self:GetRecipeStats()
-  return searched, searched and string.format("Opened %s in Auctionator (%d recipes, %d auction materials)",
-    LIST_NAME, recipeCount, #rows) or searchMessage
+  if not searched then return false, searchMessage end
+  if hasAuctionator then
+    return true, string.format("Opened %s in Auctionator (%d recipes, %d auction materials)",
+      LIST_NAME, recipeCount, #rows)
+  end
+  return true, string.format("Scanning %s via Blizzard AH (%d recipes, %d auction materials)",
+    LIST_NAME, recipeCount, #rows)
 end
 
 local function managerLabel(parent, text, template)
