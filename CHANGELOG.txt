@@ -1,6 +1,18 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.25-tbc
+----------
+
+- Fixed whole-batch item conversions so partial essence/mote stacks cannot produce fractional items and split surpluses remain in stock.
+- Optimized Auctionator quantity pricing to eliminate frame stalls on high-volume realms.
+- Prevented Cole Craft List auction searches from recalculating or overwriting the leveling route in the background.
+- Fixed cycle-induced cache poisoning and memoized profession keys in price resolution.
+- Ensured bank and alt inventory lookups always check Runed Rods, Engineering tools, and owned recipe items.
+- Fixed the Auction recipes checkbox toggle, persisted Bags/bank and Auction recipes settings, clamped the main window to the screen, fixed the client status tooltip and shopping status colors, and added Enter/Escape handling and active tab highlights.
+- Added single-line row bounds, full-reagent tooltips, and live profession selection sync to the Cole Craft List manager.
+- Updated /cole price and /cole clearprice output, added /cole help, and removed duplicate Reputation prefixes in vendor summaries.
+
 0.9.24-tbc
 ----------
 

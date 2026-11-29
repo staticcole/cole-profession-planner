@@ -343,6 +343,26 @@ function SPP.Planner:GetRefreshQuantityCap()
   return REFRESH_QUANTITY_CAP
 end
 
+function SPP.Planner:GetInventoryFilter(profession, startSkill, targetSkill, options)
+  options = options or {}
+  local filter = self:BuildRefreshShopping(profession, startSkill, targetSkill, options)
+  local maxExpansion, maxPhase = options.maxExpansion or 2, options.maxPhase or 9
+  for _, recipe in ipairs(SPP.Data.professions[profession] or {}) do
+    if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], maxExpansion, maxPhase) then
+      if isProgressionRecipe(recipe) then
+        local output = recipe[SPP.R.OUTPUT]
+        if output and not filter[output] then filter[output] = 1 end
+        local recipeItem = recipe[SPP.R.RECIPE_ITEM]
+        if recipeItem and not filter[recipeItem] then filter[recipeItem] = 1 end
+      elseif recipe[SPP.R.RECIPE_ITEM] and recipeOverlapsSkillRange(recipe, startSkill, targetSkill) then
+        local recipeItem = recipe[SPP.R.RECIPE_ITEM]
+        if not filter[recipeItem] then filter[recipeItem] = 1 end
+      end
+    end
+  end
+  return filter
+end
+
 local function buildPriceScan(profession, startSkill, targetSkill, options, refreshShopping, requiredItems)
   local shopping, count = {}, 0
   for itemId, quantity in pairs(refreshShopping) do
@@ -388,26 +408,37 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   local completedMandatoryRank = getCompletedMandatoryRank(recipes, {}, inventoryStock)
   for _, recipe in ipairs(recipes) do
     local rank = recipe[SPP.R.MANDATORY]
+    local alreadyOwnedTool = recipe[SPP.R.REQUIRED] and hasRequiredCraft(recipe, {}, inventoryStock)
     if isProgressionRecipe(recipe) and recipe[SPP.R.LEARN] < targetSkill
+      and SPP.Data:IsAvailable(
+        recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], options.maxExpansion or 2, options.maxPhase or 9
+      )
       and shouldSkipProgressionRecipe(recipe, options)
+      and not alreadyOwnedTool
       and (not rank or rank > completedMandatoryRank) then
       table.insert(skippedProgressionRecipes, recipe)
     end
   end
   local skill = startSkill
+  local completedMandatorySpells = {}
   while skill < targetSkill do
     local mandatoryRecipe, nextMandatorySkill = getMandatoryProgression(
       recipes, skill, targetSkill, craftedStock, inventoryStock, options
     )
-    if mandatoryRecipe then
+    if mandatoryRecipe and not completedMandatorySpells[mandatoryRecipe[SPP.R.SPELL]] then
       local allowed, acquisitionItem, acquisitionCost, acquisitionKind, recipeItem = getRecipeAccess(
         mandatoryRecipe, options, acquiredRecipes
       )
       if not allowed then
-        local recipeItem = mandatoryRecipe[SPP.R.RECIPE_ITEM]
-        return nil, "Required progression recipe is unavailable: " .. mandatoryRecipe[SPP.R.NAME],
-          recipeItem and buildPriceScan(
-            profession, startSkill, targetSkill, options, refreshShopping, { [recipeItem] = true }
+        local missingRecipeItem = mandatoryRecipe[SPP.R.RECIPE_ITEM]
+        local hint = acquisitionKind == "vendor-optional"
+          and " (enable Vendor trips or Skip missing reqs)"
+          or acquisitionKind == "vendor-unconfirmed"
+          and " (verify vendor stock, scan AH, or enable Skip missing reqs)"
+          or " (scan AH or enable Skip missing reqs)"
+        return nil, "Required progression recipe is unavailable: " .. mandatoryRecipe[SPP.R.NAME] .. hint,
+          missingRecipeItem and buildPriceScan(
+            profession, startSkill, targetSkill, options, refreshShopping, { [missingRecipeItem] = true }
           ) or nil
       end
       local reagentCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory = recipeCostWithStock(
@@ -417,6 +448,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         return nil, "Missing price for required progression material: " .. SPP.Data:GetItemName(missingItem),
           buildPriceScan(profession, startSkill, targetSkill, options, refreshShopping, { [missingItem] = true })
       end
+      completedMandatorySpells[mandatoryRecipe[SPP.R.SPELL]] = true
       craftedStock = nextCrafted
       inventoryStock = nextInventory
       addRecipeOutput(mandatoryRecipe, 1, craftedStock)

@@ -31,9 +31,9 @@ function SPP.Price:GetAuctionPrice(itemId)
   local price, provider
   local volumePrice = SPP.Auctionator and SPP.Auctionator.GetVolumeUnitPrice and SPP.Auctionator:GetVolumeUnitPrice(itemId)
   if validPrice(volumePrice) then price, provider = volumePrice, "Auctionator (quantity)" end
-  if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "ColeProfessionPlanner", itemId)
-    if not price and ok and validPrice(value) then price, provider = value, "Auctionator" end
+  if not price and Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
+    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
+    if ok and validPrice(value) then price, provider = value, "Auctionator" end
   end
   if not price and Atr_GetAuctionBuyout then
     local ok, value = pcall(Atr_GetAuctionBuyout, itemId)
@@ -102,26 +102,32 @@ end
 function SPP.Price:GetRecipeCost(recipe, options, visiting)
   local R = SPP.R
   local reagents = recipe[R.REAGENTS]
-  local total = 0
+  local total, cycled = 0, false
   visiting = visiting or {}
   for index = 1, #reagents, 2 do
     local itemId, quantity = reagents[index], reagents[index + 1]
-    local price = self:GetEffectivePrice(itemId, options, visiting)
-    if not price then return nil, itemId end
+    local price, subCycled = self:GetEffectivePrice(itemId, options, visiting)
+    if subCycled then cycled = true end
+    if not price then return nil, itemId, cycled end
     total = total + price * quantity
   end
-  return total
+  return total, nil, cycled
 end
 
 local function professionOptionKey(options)
   if options.professionKey then return options.professionKey end
-  if not options.availableProfessions then return "all" end
+  if not options.availableProfessions then
+    options.professionKey = "all"
+    return "all"
+  end
   local names = {}
   for profession, available in pairs(options.availableProfessions) do
     if available then table.insert(names, profession) end
   end
   table.sort(names)
-  return table.concat(names, ",")
+  local key = table.concat(names, ",")
+  options.professionKey = key
+  return key
 end
 
 local function priceChoiceKey(itemId, options)
@@ -138,16 +144,18 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   options = options or {}
   visiting = visiting or {}
   local key = priceChoiceKey(itemId, options)
-  if self.craftCache[key] ~= nil then return self.craftCache[key] or nil end
-  if visiting[itemId] then return self:GetUnitPrice(itemId) end
+  if self.craftCache[key] ~= nil then return self.craftCache[key] or nil, false end
+  if visiting[itemId] then return self:GetUnitPrice(itemId), true end
   visiting[itemId] = true
 
   local best, buyProvider = self:GetUnitPrice(itemId)
   local choice = best and { type = "buy" } or nil
+  local dependedOnCycle = false
   for _, recipe in ipairs(SPP.Data.outputs[itemId] or {}) do
     if self:CanCraftRecipe(recipe, options)
       and SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], options.maxExpansion or 3, options.maxPhase or 9) then
-      local cost = self:GetRecipeCost(recipe, options, visiting)
+      local cost, _, subCycled = self:GetRecipeCost(recipe, options, visiting)
+      if subCycled then dependedOnCycle = true end
       local isBulkLeatherUpgrade = BULK_LEATHER_UPGRADES[recipe[SPP.R.SPELL]]
       local reliableBulkPrices = true
       if isBulkLeatherUpgrade then
@@ -175,7 +183,8 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
       local outputs = entry.reverse and conversion[5] or conversion[6]
       local inputCost, outputQuantity = 0, nil
       for index = 1, #inputs, 2 do
-        local price = self:GetEffectivePrice(inputs[index], options, visiting)
+        local price, subCycled = self:GetEffectivePrice(inputs[index], options, visiting)
+        if subCycled then dependedOnCycle = true end
         if not price then inputCost = nil break end
         inputCost = inputCost + price * inputs[index + 1]
       end
@@ -190,9 +199,12 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   end
 
   visiting[itemId] = nil
-  self.craftCache[key] = best or false
-  self.choiceCache[key] = choice or false
-  return best
+  local isRoot = next(visiting) == nil
+  if not dependedOnCycle or isRoot then
+    self.craftCache[key] = best or false
+    self.choiceCache[key] = choice or false
+  end
+  return best, dependedOnCycle and not isRoot
 end
 
 function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, visiting)
@@ -255,7 +267,7 @@ function SPP.Price:GetProviderDiagnostics(itemId)
   end
 
   if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "ColeProfessionPlanner", itemId)
+    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
     addResult("Auctionator", ok, value)
   else
     table.insert(result, "Auctionator: API unavailable")

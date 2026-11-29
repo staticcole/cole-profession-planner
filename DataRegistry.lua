@@ -223,6 +223,9 @@ function SPP.Data:GetSourceSummary(recipe, maxExpansion, maxPhase)
   local firstLine = self:GetSourceText(sources[1], false):match("^[^\n]+")
   local kind = self:GetSourceKind(sources[1])
   local detail = firstLine:gsub("^" .. kind:gsub("([^%w])", "%%%1") .. ":?%s*", "")
+  if kind == "Reputation vendor" then
+    detail = detail:gsub("^Reputation:?%s*", "")
+  end
   return "[" .. kind .. "] " .. detail .. (#sources > 1 and ("  +" .. (#sources - 1)) or "")
 end
 

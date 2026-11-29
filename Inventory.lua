@@ -199,21 +199,26 @@ function SPP.Inventory:Consume(itemId, required, stock)
     local inputs = entry.reverse and conversion[6] or conversion[5]
     local outputs = entry.reverse and conversion[5] or conversion[6]
     local outputQuantity = quantityFor(itemId, outputs)
-    if outputQuantity then
+    if outputQuantity and outputQuantity > 0 then
       local possibleBatches
       for index = 1, #inputs, 2 do
         local inputId, inputQuantity = inputs[index], inputs[index + 1]
-        local batches = (stock[inputId] or 0) / inputQuantity
+        local batches = math.floor((stock[inputId] or 0) / inputQuantity)
         possibleBatches = possibleBatches and math.min(possibleBatches, batches) or batches
       end
-      local batches = math.min(remaining / outputQuantity, possibleBatches or 0)
+      local batches = math.min(math.ceil((remaining - 0.000001) / outputQuantity), possibleBatches or 0)
       if batches > 0 then
         for index = 1, #inputs, 2 do
           local inputId, inputQuantity = inputs[index], inputs[index + 1]
           stock[inputId] = (stock[inputId] or 0) - inputQuantity * batches
         end
-        remaining = remaining - outputQuantity * batches
-        if remaining <= 0.000001 then return 0 end
+        local produced = outputQuantity * batches
+        if produced >= remaining - 0.000001 then
+          local surplus = produced - remaining
+          if surplus > 0.000001 then stock[itemId] = (stock[itemId] or 0) + surplus end
+          return 0
+        end
+        remaining = remaining - produced
       end
     end
   end

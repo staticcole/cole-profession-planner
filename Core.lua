@@ -63,41 +63,50 @@ local function scheduleVendorRecipeScan()
 end
 
 local function parseMoney(text)
-  local value = tonumber(text)
-  if value then return math.floor(value * 10000 + 0.5) end
-  local gold = tonumber(text:match("(%d+%.?%d*)g")) or 0
-  local silver = tonumber(text:match("(%d+%.?%d*)s")) or 0
-  local copper = tonumber(text:match("(%d+%.?%d*)c")) or 0
+  local normalized = text and text:lower():gsub("%s+", "") or ""
+  if normalized == "" then return nil end
+  local value = tonumber(normalized)
+  if value then return value > 0 and math.floor(value * 10000 + 0.5) or nil end
+  local gold = tonumber(normalized:match("(%d+%.?%d*)g")) or 0
+  local silver = tonumber(normalized:match("(%d+%.?%d*)s")) or 0
+  local copper = tonumber(normalized:match("(%d+%.?%d*)c")) or 0
   local total = gold * 10000 + silver * 100 + copper
   return total > 0 and math.floor(total + 0.5) or nil
 end
 
 local function slashCommand(message)
-  local command, rest = message:match("^(%S*)%s*(.-)$")
+  local command, rest = (message or ""):match("^%s*(%S*)%s*(.-)%s*$")
   command = command:lower()
   if command == "price" then
     local itemId, priceText = rest:match("^(%d+)%s+(.+)$")
     local price = priceText and parseMoney(priceText)
     if not itemId or not price then
-      print("|cff6fb7ffSPP:|r /spp price <itemId> <gold or 12g34s56c>")
+      print("|cff75c94fCole:|r /cole price <itemId> <gold or 12g34s56c>")
       return
     end
-    ColeProfessionPlannerDB.manualPrices[tonumber(itemId)] = price
+    local numericId = tonumber(itemId)
+    ColeProfessionPlannerDB.manualPrices[numericId] = price
     SPP.Price:ClearCache()
-    print("|cff6fb7ffSPP:|r " .. SPP.Data:GetItemName(tonumber(itemId)) .. " = " .. SPP:FormatMoney(price))
+    print("|cff75c94fCole:|r " .. SPP.Data:GetItemName(numericId) .. " = " .. SPP:FormatMoney(price))
   elseif command == "clearprice" then
     local itemId = tonumber(rest)
-    if itemId then ColeProfessionPlannerDB.manualPrices[itemId] = nil SPP.Price:ClearCache() end
+    if not itemId then
+      print("|cff75c94fCole:|r /cole clearprice <itemId>")
+      return
+    end
+    ColeProfessionPlannerDB.manualPrices[itemId] = nil
+    SPP.Price:ClearCache()
+    print("|cff75c94fCole:|r cleared manual price for " .. SPP.Data:GetItemName(itemId) .. " (" .. itemId .. ")")
   elseif command == "minimap" then
     SPP.Minimap:Show()
   elseif command == "list" or command == "craftlist" then
     local action = rest:lower()
     if action == "clear" then
-      local _, message = SPP.CraftList:Clear()
-      print("|cff75c94fCole:|r " .. message)
+      local _, resultMessage = SPP.CraftList:Clear()
+      print("|cff75c94fCole:|r " .. resultMessage)
     elseif action == "search" then
-      local _, message = SPP.CraftList:OpenAtAuctionHouse()
-      print("|cff75c94fCole:|r " .. message)
+      local _, resultMessage = SPP.CraftList:OpenAtAuctionHouse()
+      print("|cff75c94fCole:|r " .. resultMessage)
     else
       SPP.CraftList:OpenManager()
     end
@@ -110,10 +119,11 @@ local function slashCommand(message)
     print("|cff75c94fCole:|r " .. SPP.Data:GetItemName(itemId) .. " (" .. itemId .. ")")
     for _, line in ipairs(SPP.Price:GetProviderDiagnostics(itemId)) do print("  " .. line) end
   elseif command == "phase" then
-    local phase = tonumber(rest)
-    if rest == "auto" then
+    local phaseArg = rest:lower()
+    local phase = tonumber(phaseArg)
+    if phaseArg == "auto" then
       ColeProfessionPlannerDB.phaseOverride = nil
-    elseif phase and phase >= 1 and phase <= 6 then
+    elseif phase and phase >= 1 and phase <= 6 and phase == math.floor(phase) then
       ColeProfessionPlannerDB.phaseOverride = phase
     else
       print("|cff75c94fCole:|r /cole phase <1-6|auto>")
@@ -123,10 +133,19 @@ local function slashCommand(message)
     if SPP.UI.frame then
       SPP.UI.phase = info.phase
       UIDropDownMenu_SetSelectedValue(SPP.UI.phaseMenu, info.phase)
-      UIDropDownMenu_SetText(SPP.UI.phaseMenu, "Phase " .. info.phase .. " (auto)")
+      UIDropDownMenu_SetText(SPP.UI.phaseMenu, "Phase " .. info.phase .. (phaseArg == "auto" and " (auto)" or ""))
       SPP.UI:Refresh()
     end
     print("|cff75c94fCole:|r phase " .. info.phase .. " (" .. info.phaseBasis .. ")")
+  elseif command == "help" or command == "?" then
+    print("|cff75c94fCole Profession Planner commands:|r")
+    print("  /cole  - open or close the planner")
+    print("  /cole list [search|clear]  - manage, search, or clear Cole Craft List")
+    print("  /cole phase <1-6|auto>  - override or restore content phase")
+    print("  /cole price <itemId> <12g34s56c>  - set manual unit price")
+    print("  /cole clearprice <itemId>  - clear manual unit price")
+    print("  /cole pricecheck <itemId>  - inspect Auctionator and TSM prices")
+    print("  /cole minimap  - restore hidden minimap icon")
   else
     SPP.UI:Toggle()
   end
@@ -225,9 +244,13 @@ addon:SetScript("OnEvent", function(_, event, name)
       end)
     end
   elseif event == "TRADE_SKILL_UPDATE" and (ProfessionsFrame or TradeSkillFrame) then
+    SPP.UI:CacheTradeSkillIcons()
     SPP.CraftList:AttachProfessionButton(ProfessionsFrame or TradeSkillFrame, "trade")
+    SPP.CraftList:UpdateManager()
   elseif event == "CRAFT_UPDATE" and CraftFrame then
+    SPP.UI:CacheTradeSkillIcons()
     SPP.CraftList:AttachProfessionButton(CraftFrame, "craft")
+    SPP.CraftList:UpdateManager()
   elseif event == "SKILL_LINES_CHANGED" then
     SPP.Client:RecordCharacterProfessions()
     if SPP.UI.frame then

@@ -24,18 +24,57 @@ function SPP.Auctionator:IsItemCurrentlyAvailable(itemId)
 end
 
 local function cheapestStackCost(tiers, needed)
-  local costs = { [0] = 0 }
+  if needed <= 0 then return 0 end
+  local totalAvailable = 0
+  local byQuantity = {}
   for _, tier in ipairs(tiers) do
-    local nextCosts = {}
-    for covered, cost in pairs(costs) do nextCosts[covered] = cost end
-    for covered, cost in pairs(costs) do
-      local nextCovered = math.min(needed, covered + tier.quantity)
-      local nextCost = cost + tier.buyout
-      if not nextCosts[nextCovered] or nextCost < nextCosts[nextCovered] then
-        nextCosts[nextCovered] = nextCost
-      end
+    local qty = tier.quantity
+    totalAvailable = totalAvailable + qty
+    local bucket = byQuantity[qty]
+    if not bucket then
+      bucket = {}
+      byQuantity[qty] = bucket
     end
-    costs = nextCosts
+    table.insert(bucket, tier.buyout)
+  end
+  if totalAvailable < needed then return nil end
+
+  local pruned = {}
+  for qty, buyouts in pairs(byQuantity) do
+    table.sort(buyouts)
+    local limit = math.min(#buyouts, math.ceil(needed / qty))
+    for index = 1, limit do
+      table.insert(pruned, { quantity = qty, buyout = buyouts[index], unit = buyouts[index] / qty })
+    end
+  end
+  table.sort(pruned, function(a, b)
+    if a.unit ~= b.unit then return a.unit < b.unit end
+    return a.buyout < b.buyout
+  end)
+
+  local costs = { [0] = 0 }
+  local maxCovered = 0
+  for _, tier in ipairs(pruned) do
+    local bestTotal = costs[needed]
+    if not bestTotal or tier.buyout < bestTotal then
+      local qty, buyout = tier.quantity, tier.buyout
+      for covered = maxCovered, 0, -1 do
+        local baseCost = costs[covered]
+        if baseCost then
+          local nextCost = baseCost + buyout
+          if not bestTotal or nextCost < bestTotal then
+            local nextCovered = covered + qty
+            if nextCovered > needed then nextCovered = needed end
+            local current = costs[nextCovered]
+            if not current or nextCost < current then
+              costs[nextCovered] = nextCost
+              if nextCovered == needed then bestTotal = nextCost end
+            end
+          end
+        end
+      end
+      maxCovered = math.min(needed, maxCovered + qty)
+    end
   end
   return costs[needed]
 end
@@ -87,10 +126,16 @@ function SPP.Auctionator:ReceiveEvent(eventName, results)
     and Auctionator.Shopping.Tab.Events and Auctionator.Shopping.Tab.Events.SearchEnd
   if not self.collecting or eventName ~= searchEnd then return end
   self.collecting = false
-  local count = self:CaptureVolumePrices(results, self.activePlan)
+  local activePlan = self.activePlan
   self.activePlan = nil
-  print(string.format("|cff75c94fCole:|r captured quantity pricing for %d auction items; recalculating the route.", count))
-  if SPP.UI and SPP.UI.OnAuctionPricesUpdated then SPP.UI:OnAuctionPricesUpdated(count) end
+  local count = self:CaptureVolumePrices(results, activePlan)
+  local isCraftShopping = activePlan and activePlan.craftShopping == true
+  if isCraftShopping then
+    print(string.format("|cff75c94fCole:|r captured quantity pricing for %d craft list items.", count))
+  else
+    print(string.format("|cff75c94fCole:|r captured quantity pricing for %d auction items; recalculating the route.", count))
+  end
+  if SPP.UI and SPP.UI.OnAuctionPricesUpdated then SPP.UI:OnAuctionPricesUpdated(count, isCraftShopping) end
 end
 
 function SPP.Auctionator:RegisterSearchEvents()
@@ -230,7 +275,7 @@ function SPP.Auctionator:Search(plan)
   self.collecting = self.eventsRegistered or false
   local auctionShopping = {}
   for _, row in ipairs(rows) do auctionShopping[row.itemId] = row.quantity end
-  self.activePlan = { shopping = auctionShopping }
+  self.activePlan = { shopping = auctionShopping, craftShopping = plan.craftShopping == true }
   local ok, message
   if api.MultiSearchAdvanced then
     local terms = {}

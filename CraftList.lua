@@ -273,6 +273,13 @@ local function managerLabel(parent, text, template)
   return value
 end
 
+local function constrainLine(fontString, height)
+  fontString:SetHeight(height)
+  if fontString.SetWordWrap then fontString:SetWordWrap(false) end
+  if fontString.SetNonSpaceWrap then fontString:SetNonSpaceWrap(false) end
+  if fontString.SetMaxLines then fontString:SetMaxLines(1) end
+end
+
 local function managerButton(parent, text, width)
   local control = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   control:SetSize(width, 24)
@@ -377,10 +384,31 @@ function SPP.CraftList:CreateManager()
     row.name:SetPoint("TOPLEFT", 46, -5)
     row.name:SetPoint("TOPRIGHT", -210, -5)
     row.name:SetJustifyH("LEFT")
+    constrainLine(row.name, 16)
     row.details = managerLabel(row, "", "GameFontDisableSmall")
     row.details:SetPoint("TOPLEFT", 46, -24)
     row.details:SetPoint("TOPRIGHT", -210, -24)
     row.details:SetJustifyH("LEFT")
+    constrainLine(row.details, 16)
+    row:EnableMouse(true)
+    row:SetScript("OnEnter", function(self)
+      if not self.entry then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetText(self.entry.name, 1, 1, 1)
+      if self.entry.legacy then
+        GameTooltip:AddLine(self.entry.details or "", 0.8, 0.8, 0.8, true)
+      else
+        local crafts = self.entry.crafts or 1
+        GameTooltip:AddDoubleLine("Crafts", "x" .. crafts, 0.7, 0.8, 1, 1, 1, 1)
+        GameTooltip:AddLine(" ")
+        for _, reagent in ipairs(self.entry.reagents or {}) do
+          local reagentName = reagent.name or SPP.Data:GetItemName(reagent.itemId)
+          GameTooltip:AddDoubleLine(reagentName, "x" .. ((reagent.quantity or 0) * crafts), 1, 0.82, 0, 1, 1, 1)
+        end
+      end
+      GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row.minus = managerButton(row, "-", 26)
     row.minus:SetPoint("RIGHT", -174, 0)
     row.quantity = managerLabel(row, "")

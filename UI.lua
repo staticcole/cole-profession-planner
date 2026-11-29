@@ -691,13 +691,29 @@ end
 function SPP.UI:GetPricingOptions()
   local available = SPP.Client:GetAvailableProfessions()
   available[self.profession] = true
+  local includeRareRecipes
+  if self.includeRareRecipes then
+    includeRareRecipes = self.includeRareRecipes:GetChecked() == true
+  else
+    includeRareRecipes = self.includeRareRecipesValue ~= false
+  end
+  local includeVendorRecipes
+  if self.includeVendorRecipes then
+    includeVendorRecipes = self.includeVendorRecipes:GetChecked() == true
+  else
+    includeVendorRecipes = self.includeVendorRecipesValue == true
+  end
+  local skipUnavailableProgression
+  if self.skipUnavailableProgression then
+    skipUnavailableProgression = self.skipUnavailableProgression:GetChecked() == true
+  else
+    skipUnavailableProgression = self.skipUnavailableProgressionValue == true
+  end
   return {
     maxExpansion = self.expansion, maxPhase = self.phase,
-    includeRareRecipes = self.includeRareRecipes and self.includeRareRecipes:GetChecked() or true,
-    includeVendorRecipes = self.includeVendorRecipes and self.includeVendorRecipes:GetChecked()
-      or self.includeVendorRecipesValue == true,
-    skipUnavailableProgression = self.skipUnavailableProgression and self.skipUnavailableProgression:GetChecked()
-      or self.skipUnavailableProgressionValue == true,
+    includeRareRecipes = includeRareRecipes,
+    includeVendorRecipes = includeVendorRecipes,
+    skipUnavailableProgression = skipUnavailableProgression,
     routeMode = self.routeMode == "fast" and "fast" or "economy",
     knownRecipes = self.knownRecipes, availableProfessions = available
   }
@@ -799,6 +815,8 @@ function SPP.UI:Create()
   self.phase = client.phase
   self.skill = knownProfessions[self.profession] and knownProfessions[self.profession].rank or 1
   self.routeMode = ColeProfessionPlannerDB.routeMode == "fast" and "fast" or "economy"
+  self.useBagsValue = ColeProfessionPlannerDB.useBags ~= false
+  self.includeRareRecipesValue = ColeProfessionPlannerDB.includeRareRecipes ~= false
   self.includeVendorRecipesValue = ColeProfessionPlannerDB.includeVendorRecipes == true
   self.skipUnavailableProgressionValue = ColeProfessionPlannerDB.skipUnavailableProgression == true
   self:LoadSavedPlan(ColeProfessionPlannerDB.lastPlanProfession)
@@ -808,6 +826,7 @@ function SPP.UI:Create()
   frame:SetSize(1050, 620)
   frame:SetPoint("CENTER")
   frame:SetFrameStrata("DIALOG")
+  frame:SetClampedToScreen(true)
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
@@ -838,18 +857,25 @@ function SPP.UI:Create()
 
   local title = label(frame, "Cole Profession Planner", "GameFontNormalLarge")
   title:SetPoint("TOPLEFT", 18, -17)
-  self.clientLabel = label(frame, string.format("%s %s  |  Phase %d", client.label, client.version or "", client.phase))
-  self.clientLabel:SetPoint("TOPRIGHT", -42, -21)
+  local clientBadge = CreateFrame("Frame", nil, frame)
+  clientBadge:SetSize(280, 18)
+  clientBadge:SetPoint("TOPRIGHT", -42, -18)
+  clientBadge:EnableMouse(true)
+  self.clientLabel = label(clientBadge, string.format("%s %s  |  Phase %d", client.label, client.version or "", client.phase))
+  self.clientLabel:SetPoint("RIGHT", 0, 0)
+  self.clientLabel:SetJustifyH("RIGHT")
   self.clientLabel:SetTextColor(0.55, 0.85, 0.45)
-  self.clientLabel:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+  clientBadge:SetScript("OnEnter", function(badge)
+    local currentClient = SPP.Client:GetInfo()
+    GameTooltip:SetOwner(badge, "ANCHOR_BOTTOM")
     GameTooltip:SetText("Client detection")
-    GameTooltip:AddLine("Build: " .. tostring(client.build), 1, 1, 1)
-    GameTooltip:AddLine("Interface: " .. tostring(client.interface), 1, 1, 1)
-    GameTooltip:AddLine("Phase: " .. client.phaseBasis, 1, 1, 1)
+    GameTooltip:AddLine("Build: " .. tostring(currentClient.build), 1, 1, 1)
+    GameTooltip:AddLine("Interface: " .. tostring(currentClient.interface), 1, 1, 1)
+    GameTooltip:AddLine("Phase: " .. tostring(currentClient.phaseBasis), 1, 1, 1)
     GameTooltip:Show()
   end)
-  self.clientLabel:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  clientBadge:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  self.clientBadge = clientBadge
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -5, -5)
 
@@ -890,12 +916,15 @@ function SPP.UI:Create()
   self.browserPanel:SetPoint("BOTTOMRIGHT", -16, 16)
   self.browserPanel:EnableMouseWheel(true)
   self.browserPanel:SetScript("OnMouseWheel", function(_, delta)
-    self.offset = math.max(0, math.min(math.max(0, #self.filtered - 12), self.offset - delta * 3))
+    local count = #(self.filtered or {})
+    self.offset = math.max(0, math.min(math.max(0, count - 12), self.offset - delta * 3))
     self:UpdateBrowserRows()
   end)
   self.search = editBox(self.browserPanel, 240, false)
   self.search:SetPoint("TOPLEFT", 4, -2)
   self.search:SetScript("OnTextChanged", function() self.offset = 0 self:UpdateBrowser() end)
+  self.search:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
+  self.search:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
   local rangeHeader = label(self.browserPanel, "Orange / Yellow / Green / Gray")
   rangeHeader:SetPoint("TOPLEFT", 256, -7)
   rangeHeader:SetSize(174, 18)
@@ -1025,11 +1054,15 @@ function SPP.UI:Create()
   self.fromBox = editBox(self.settingsPanel, 50, true)
   self.fromBox:SetPoint("LEFT", fromLabel, "RIGHT", 7, 0)
   self.fromBox:SetText(self.plan and self.plan.fromSkill or self.skill)
+  self.fromBox:SetScript("OnEnterPressed", function(control) control:ClearFocus() self:BuildPlan() end)
+  self.fromBox:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
   local toLabel = label(self.settingsPanel, "To")
   toLabel:SetPoint("LEFT", self.fromBox, "RIGHT", 14, 0)
   self.toBox = editBox(self.settingsPanel, 50, true)
   self.toBox:SetPoint("LEFT", toLabel, "RIGHT", 7, 0)
   self.toBox:SetText(self.plan and self.plan.toSkill or client.maxSkill)
+  self.toBox:SetScript("OnEnterPressed", function(control) control:ClearFocus() self:BuildPlan() end)
+  self.toBox:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
 
   local modeLabel = label(self.settingsPanel, "Calculation mode")
   modeLabel:SetPoint("TOPLEFT", 10, -184)
@@ -1055,11 +1088,16 @@ function SPP.UI:Create()
   self.useBags = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.useBags:SetSize(24, 24)
   self.useBags:SetPoint("TOPLEFT", 7, -240)
-  self.useBags:SetChecked(true)
+  self.useBags:SetChecked(self.useBagsValue)
   self.useBagsLabel = label(self.settingsPanel, "Bags/bank")
   self.useBagsLabel:SetPoint("LEFT", self.useBags, "RIGHT", 2, 0)
   self.useBagsLabel:SetWidth(150)
   self.useBagsLabel:SetJustifyH("LEFT")
+  self.useBags:SetScript("OnClick", function(control)
+    local enabled = control:GetChecked() == true
+    self.useBagsValue = enabled
+    ColeProfessionPlannerDB.useBags = enabled
+  end)
   self.useBags:SetScript("OnEnter", function(control)
     GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
     GameTooltip:SetText("Use current bags and bank")
@@ -1091,9 +1129,14 @@ function SPP.UI:Create()
   self.includeRareRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.includeRareRecipes:SetSize(24, 24)
   self.includeRareRecipes:SetPoint("TOPLEFT", 7, -298)
-  self.includeRareRecipes:SetChecked(true)
+  self.includeRareRecipes:SetChecked(self.includeRareRecipesValue)
   self.includeRareRecipesLabel = label(self.settingsPanel, "Auction recipes")
   self.includeRareRecipesLabel:SetPoint("LEFT", self.includeRareRecipes, "RIGHT", 2, 0)
+  self.includeRareRecipes:SetScript("OnClick", function(control)
+    local enabled = control:GetChecked() == true
+    self.includeRareRecipesValue = enabled
+    ColeProfessionPlannerDB.includeRareRecipes = enabled
+  end)
   self.includeRareRecipes:SetScript("OnEnter", function(control)
     GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
     GameTooltip:SetText("Consider unknown recipes")
@@ -1245,6 +1288,12 @@ function SPP.UI:SetMode(mode)
   self.mode = mode == "browser" and "browser" or "planner"
   self.browserPanel:SetShown(self.mode == "browser")
   self.planPanel:SetShown(self.mode == "planner")
+  if self.planTab and self.planTab.LockHighlight then
+    if self.mode == "planner" then self.planTab:LockHighlight() else self.planTab:UnlockHighlight() end
+  end
+  if self.browserTab and self.browserTab.LockHighlight then
+    if self.mode == "browser" then self.browserTab:LockHighlight() else self.browserTab:UnlockHighlight() end
+  end
   self:Refresh()
 end
 
@@ -1266,8 +1315,9 @@ function SPP.UI:UpdateBrowser()
 end
 
 function SPP.UI:UpdateBrowserRows()
-  for index, row in ipairs(self.recipeRows) do setRowRecipe(row, self.filtered[self.offset + index], self.skill) end
-  self.browserCount:SetText(string.format("%d recipes", #self.filtered))
+  local filtered = self.filtered or {}
+  for index, row in ipairs(self.recipeRows) do setRowRecipe(row, filtered[self.offset + index], self.skill) end
+  self.browserCount:SetText(string.format("%d recipes", #filtered))
 end
 
 function SPP.UI:BuildPlan()
@@ -1277,7 +1327,7 @@ function SPP.UI:BuildPlan()
   local options = self:GetPricingOptions()
   local candidateItems
   if self.useBags:GetChecked() or self.useAlts:GetChecked() then
-    candidateItems = SPP.Planner:BuildRefreshShopping(self.profession, fromSkill, toSkill, options)
+    candidateItems = SPP.Planner:GetInventoryFilter(self.profession, fromSkill, toSkill, options)
   end
   local inventory, currentInventory
   if self.useBags:GetChecked() then
@@ -1445,8 +1495,8 @@ function SPP.UI:UpdatePriceFreshness()
   end
 end
 
-function SPP.UI:OnAuctionPricesUpdated(count)
-  if not self.frame then return end
+function SPP.UI:OnAuctionPricesUpdated(count, isCraftShopping)
+  if isCraftShopping or not self.frame then return end
   self:BuildPlan()
   local message = string.format("Updated quantity pricing for %d auction items and recalculated the route.", count or 0)
   self.planError:SetTextColor(0.45, 1, 0.45)
@@ -1552,6 +1602,11 @@ function SPP.UI:UpdateShoppingRows()
     local seasonalCount = #(self.plan.seasonalExclusions or {})
     if seasonalCount > 0 then
       table.insert(notes, string.format("Seasonal recipes excluded: %d.", seasonalCount))
+    end
+    if skippedRequirementCount > 0 then
+      self.shoppingStatus:SetTextColor(1, 0.82, 0.2)
+    else
+      self.shoppingStatus:SetTextColor(0.85, 0.88, 0.82)
     end
     self.shoppingStatus:SetText(table.concat(notes, "  "))
   end
