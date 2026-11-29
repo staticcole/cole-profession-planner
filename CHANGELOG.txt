@@ -1,6 +1,15 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.27-tbc
+----------
+
+- Refreshed the Cole Profession Planner emblem artwork and in-game 64x64 minimap icon (ColeIcon.tga).
+- Added rich Shopping List material tooltips showing unit price, price provider, total cost, bag stock, and share of total route cost (highlighting 25%+ bottleneck materials).
+- Added estimated total craft cost, a one-click LF Craft Trade/LFG message generator with copy dialog, and /cole lf to Cole Craft List.
+- Added a quick How to learn action in the Docked Guide companion panel when the active route step requires acquiring a recipe.
+- Persisted the main planner window position across reloads and added X-Curse-Project-ID metadata to TOC files.
+
 0.9.26-tbc
 ----------
 

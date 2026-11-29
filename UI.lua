@@ -459,12 +459,49 @@ function SPP.UI:CreateShoppingRow(parent, index)
   row.cost:SetJustifyH("RIGHT")
   row:SetScript("OnEnter", function(self)
     local material = self.material
-    if not material or not material.recipe then return end
+    if not material then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText(material.name, 1, 1, 1)
-    GameTooltip:AddLine("Recipe required by the leveling route.", 1, 0.82, 0.2, true)
-    GameTooltip:AddLine(SPP.Data:GetSourceSummary(material.recipe, SPP.UI.expansion, SPP.UI.phase), 0.8, 0.9, 1, true)
-    GameTooltip:AddLine("Click to see every source and map location.", 0.45, 1, 0.45, true)
+    if material.recipe then
+      GameTooltip:AddLine("Recipe required by the leveling route.", 1, 0.82, 0.2, true)
+      GameTooltip:AddLine(SPP.Data:GetSourceSummary(material.recipe, SPP.UI.expansion, SPP.UI.phase), 0.8, 0.9, 1, true)
+      GameTooltip:AddLine("Click to see every source and map location.", 0.45, 1, 0.45, true)
+    else
+      local unitPrice, provider
+      if material.vendor then
+        unitPrice, provider = material.vendorPrice, "Vendor"
+      else
+        unitPrice, provider = SPP.Price:GetUnitPrice(material.itemId)
+      end
+      GameTooltip:AddDoubleLine("Need to buy", "x" .. tostring(material.quantity or 0), 0.7, 0.8, 1, 1, 1, 1)
+      if unitPrice then
+        local lineCost = unitPrice * (material.quantity or 0)
+        GameTooltip:AddDoubleLine("Unit price", SPP:FormatMoney(unitPrice), 0.7, 0.8, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Total cost", SPP:FormatMoney(lineCost), 0.7, 0.8, 1, 1, 0.82, 0)
+        if provider then
+          GameTooltip:AddDoubleLine("Price source", provider, 0.7, 0.8, 1, 0.85, 0.9, 0.85)
+        end
+        local routeTotal = SPP.UI.shoppingEstimatedTotal or 0
+        if routeTotal > 0 and lineCost > 0 then
+          local share = (lineCost / routeTotal) * 100
+          local sr, sg, sb = share >= 25 and 1 or 0.75, share >= 25 and 0.65 or 0.9, share >= 25 and 0.2 or 0.75
+          GameTooltip:AddDoubleLine("Share of shopping cost", string.format("%.0f%%", share), 0.7, 0.8, 1, sr, sg, sb)
+          if share >= 25 and not material.vendor then
+            GameTooltip:AddLine("High-cost bottleneck material — consider farming or checking alt banks.", 1, 0.82, 0.2, true)
+          end
+        end
+      else
+        GameTooltip:AddLine("Price missing — scan at the Auction House.", 1, 0.45, 0.25, true)
+      end
+      local bagCounts = SPP.Inventory and SPP.Inventory.GetBagCounts and SPP.Inventory:GetBagCounts() or {}
+      local inBags = bagCounts[material.itemId] or 0
+      if inBags > 0 then
+        GameTooltip:AddDoubleLine("Currently in bags", "x" .. inBags, 0.7, 0.8, 1, 0.45, 1, 0.45)
+      end
+      if material.vendor then
+        GameTooltip:AddLine("Fixed-price profession vendor supply (excluded from AH scans).", 0.45, 1, 0.45, true)
+      end
+    end
     GameTooltip:Show()
   end)
   row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -885,14 +922,30 @@ function SPP.UI:Create()
   local frame = CreateFrame("Frame", "ColeProfessionPlannerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
   self.frame = frame
   frame:SetSize(1050, 620)
-  frame:SetPoint("CENTER")
+  local savedPos = ColeProfessionPlannerDB and ColeProfessionPlannerDB.windowPos
+  if type(savedPos) == "table" and savedPos.point and savedPos.x and savedPos.y then
+    frame:SetPoint(savedPos.point, UIParent, savedPos.relativePoint or savedPos.point, savedPos.x, savedPos.y)
+  else
+    frame:SetPoint("CENTER")
+  end
   frame:SetFrameStrata("DIALOG")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  frame:SetScript("OnDragStop", function(selfFrame)
+    selfFrame:StopMovingOrSizing()
+    if ColeProfessionPlannerDB and selfFrame.GetPoint then
+      local point, _, relativePoint, x, y = selfFrame:GetPoint()
+      if point and x and y then
+        ColeProfessionPlannerDB.windowPos = {
+          point = point, relativePoint = relativePoint,
+          x = math.floor(x + 0.5), y = math.floor(y + 0.5)
+        }
+      end
+    end
+  end)
   frame:SetScript("OnUpdate", function(_, elapsed)
     self.freshnessElapsed = (self.freshnessElapsed or 0) + elapsed
     if self.freshnessElapsed >= 30 then
@@ -1656,6 +1709,7 @@ function SPP.UI:UpdateShoppingRows()
     if unitPrice then estimatedTotal = estimatedTotal + unitPrice * material.quantity end
     if material.vendor then vendorCount = vendorCount + 1 end
   end
+  self.shoppingEstimatedTotal = estimatedTotal
   if not self.plan then
     self.shoppingTotal:SetText("")
     self.shoppingStatus:SetTextColor(0.8, 0.8, 0.8)

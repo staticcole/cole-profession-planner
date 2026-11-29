@@ -186,11 +186,20 @@ local function slashCommand(message)
     elseif matches > 10 then
       print(string.format("|cff75c94fCole:|r ...and %d more matching recipes.", matches - 10))
     end
+  elseif command == "lf" then
+    local text, err = SPP.CraftList:BuildLFMessage()
+    if not text then
+      print("|cff75c94fCole:|r " .. (err or "Add recipes to Cole Craft List first"))
+      return
+    end
+    SPP.CraftList:ShowCopyDialog(text)
+    print("|cff75c94fCole:|r " .. text)
   elseif command == "help" or command == "?" then
     print("|cff75c94fCole Profession Planner commands:|r")
     print("  /cole  - open or close the planner")
     print("  /cole guide  - toggle docked profession mini-guide")
     print("  /cole who <recipe>  - show which recorded characters can craft a recipe")
+    print("  /cole lf  - build copyable LF crafter message from Cole Craft List")
     print("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)")
     print("  /cole list [search|clear]  - manage, search, or clear Cole Craft List")
     print("  /cole phase <1-6|auto>  - override or restore content phase")

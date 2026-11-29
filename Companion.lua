@@ -245,6 +245,14 @@ function SPP.Companion:CreateFrame(parent)
   frame.selectButton = button(frame, "Select recipe", 116, 22)
   frame.selectButton:SetPoint("BOTTOMLEFT", 14, 14)
   frame.selectButton:SetScript("OnClick", function()
+    if frame.selectMode == "sources" and frame.activeRecipe then
+      if SPP.UI and SPP.UI.ShowRecipeOptions then
+        SPP.UI:ShowRecipeOptions(frame.activeRecipe)
+      elseif SPP.Map and SPP.Map.OpenRecipeSources then
+        SPP.Map:OpenRecipeSources(frame.activeRecipe, SPP.UI and SPP.UI.expansion or 2, SPP.UI and SPP.UI.phase or 6)
+      end
+      return
+    end
     local ok, message = SPP.Companion:SelectRecipeInWindow(frame.activeRecipe, SPP.Companion.activeMode)
     if not ok and message then print("|cff75c94fCole:|r " .. message) end
   end)
@@ -379,7 +387,19 @@ function SPP.Companion:Update()
     frame.nextStep:SetText("Final step of the planned route.")
   end
 
-  frame.selectButton:SetEnabled(known == true)
+  if known then
+    frame.selectMode = "select"
+    frame.selectButton:SetText("Select recipe")
+    frame.selectButton:SetEnabled(true)
+  elseif step.acquisitionKind then
+    frame.selectMode = "sources"
+    frame.selectButton:SetText("How to learn")
+    frame.selectButton:SetEnabled(true)
+  else
+    frame.selectMode = "select"
+    frame.selectButton:SetText("Select recipe")
+    frame.selectButton:SetEnabled(false)
+  end
   frame:Show()
   return true
 end

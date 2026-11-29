@@ -2,8 +2,9 @@
 ## Title: Cole Profession Planner
 ## Notes: Profession recipe browser and bag/auction-aware leveling planner for WoW Forever.
 ## Author: Sol
-## Version: 0.9.26-forever
+## Version: 0.9.27-forever
 ## X-Flavor: WoW Forever
+## X-Curse-Project-ID: 1612847
 ## IconTexture: Interface\AddOns\ColeProfessionPlanner\Media\ColeIcon.tga
 ## SavedVariables: ColeProfessionPlannerDB, SolProfessionPlannerDB
 ## OptionalDeps: Auctionator, TradeSkillMaster, TradeSkillMaster_AppHelper, Auc-Advanced, TomTom, Baganator, Syndicator, Bagnon, BagBrother
