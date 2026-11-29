@@ -306,11 +306,13 @@ addon:SetScript("OnEvent", function(_, event, name)
     addProfessionButton(parent, closeButton)
     SPP.CraftList:AttachProfessionButton(parent, "trade")
     if SPP.Companion then SPP.Companion:Attach(parent, "trade") end
+    if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "trade") end
     if C_Timer and C_Timer.After then
       C_Timer.After(0, function()
         positionProfessionButton(parent, closeButton)
         SPP.CraftList:PositionProfessionButton(parent, "trade")
         if SPP.Companion then SPP.Companion:Attach(parent, "trade") end
+        if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "trade") end
       end)
     end
   elseif event == "CRAFT_SHOW" then
@@ -320,11 +322,13 @@ addon:SetScript("OnEvent", function(_, event, name)
     addProfessionButton(parent, closeButton)
     SPP.CraftList:AttachProfessionButton(parent, "craft")
     if SPP.Companion then SPP.Companion:Attach(parent, "craft") end
+    if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "craft") end
     if C_Timer and C_Timer.After then
       C_Timer.After(0, function()
         positionProfessionButton(parent, closeButton)
         SPP.CraftList:PositionProfessionButton(parent, "craft")
         if SPP.Companion then SPP.Companion:Attach(parent, "craft") end
+        if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "craft") end
       end)
     end
   elseif (event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED")
@@ -333,11 +337,13 @@ addon:SetScript("OnEvent", function(_, event, name)
     SPP.CraftList:AttachProfessionButton(ProfessionsFrame or TradeSkillFrame, "trade")
     SPP.CraftList:UpdateManager()
     if SPP.Companion then SPP.Companion:Update() end
+    if SPP.RecipeOverlay then SPP.RecipeOverlay:Update(ProfessionsFrame or TradeSkillFrame, "trade") end
   elseif event == "CRAFT_UPDATE" and CraftFrame then
     SPP.UI:CacheTradeSkillIcons()
     SPP.CraftList:AttachProfessionButton(CraftFrame, "craft")
     SPP.CraftList:UpdateManager()
     if SPP.Companion then SPP.Companion:Update() end
+    if SPP.RecipeOverlay then SPP.RecipeOverlay:Update(CraftFrame, "craft") end
   elseif event == "SKILL_LINES_CHANGED" then
     SPP.Client:RecordCharacterProfessions()
     if SPP.UI.frame then
@@ -345,6 +351,7 @@ addon:SetScript("OnEvent", function(_, event, name)
       SPP.UI:Refresh()
     end
     if SPP.Companion then SPP.Companion:Update() end
+    if SPP.RecipeOverlay then SPP.RecipeOverlay:Update() end
   elseif event == "BAG_UPDATE_DELAYED" then
     if SPP.Companion then SPP.Companion:Update() end
   elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then

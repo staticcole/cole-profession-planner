@@ -1,0 +1,437 @@
+SPP.RecipeOverlay = SPP.RecipeOverlay or {}
+
+local COLOR_HEX = {
+  orange = "|cffff8000",
+  yellow = "|cffffe626",
+  green = "|cff40e659",
+  gray = "|cff999999",
+  locked = "|cff888888"
+}
+
+local function label(parent, text, template)
+  local font = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
+  font:SetText(text or "")
+  return font
+end
+
+local function constrainLine(fontString, height)
+  fontString:SetHeight(height)
+  if fontString.SetWordWrap then fontString:SetWordWrap(false) end
+  if fontString.SetNonSpaceWrap then fontString:SetNonSpaceWrap(false) end
+  if fontString.SetMaxLines then fontString:SetMaxLines(1) end
+end
+
+local function formatSignedMoney(copper)
+  if not copper then return "" end
+  if copper < 0 then return "-" .. SPP:FormatMoney(-copper) end
+  return "+" .. SPP:FormatMoney(copper)
+end
+
+function SPP.RecipeOverlay:GetCurrentSkill(mode)
+  if SPP.Companion and SPP.Companion.DetectOpenProfession then
+    local profKey, _, rank = SPP.Companion:DetectOpenProfession(mode)
+    if profKey then return profKey, rank or 1 end
+  end
+  return nil, 1
+end
+
+function SPP.RecipeOverlay:ResolveSelectedRecipe(mode)
+  local profKey, currentSkill = self:GetCurrentSkill(mode)
+  local selected = SPP.CraftList and SPP.CraftList.GetSelected and SPP.CraftList:GetSelected(mode) or nil
+  if not selected then return nil, nil, profKey, currentSkill end
+  local recipe
+  if selected.spellId and SPP.Data and SPP.Data.GetRecipeBySpellId then
+    recipe = SPP.Data:GetRecipeBySpellId(selected.spellId)
+  end
+  if not recipe and selected.name and SPP.Data and SPP.Data.GetRecipeByName then
+    recipe = SPP.Data:GetRecipeByName(selected.name, profKey)
+  end
+  return recipe, selected, profKey, currentSkill
+end
+
+function SPP.RecipeOverlay:ComputeCostSummary(recipe, selected)
+  local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or {}
+  local available = SPP.Client and SPP.Client.GetAvailableProfessions and SPP.Client:GetAvailableProfessions() or nil
+  local priceOptions = {
+    maxExpansion = (SPP.UI and SPP.UI.expansion) or client.expansion or 2,
+    maxPhase = (SPP.UI and SPP.UI.phase) or client.phase or 6,
+    availableProfessions = available
+  }
+
+  local lines, total, missingCount = {}, 0, 0
+  if recipe then
+    local reagents = recipe[SPP.R.REAGENTS] or {}
+    for index = 1, #reagents, 2 do
+      local itemId, qty = reagents[index], reagents[index + 1]
+      local unitPrice, provider = SPP.Price:GetUnitPrice(itemId)
+      local effPrice = SPP.Price:GetEffectivePrice(itemId, priceOptions, {})
+      local usedPrice = effPrice or unitPrice
+      local usedProvider = (effPrice and unitPrice and effPrice < unitPrice - 0.01) and "Craft/Convert" or provider
+      if usedPrice then
+        local lineCost = usedPrice * qty
+        total = total + lineCost
+        table.insert(lines, {
+          itemId = itemId, name = SPP.Data:GetItemName(itemId),
+          quantity = qty, unitPrice = usedPrice, lineCost = lineCost, provider = usedProvider
+        })
+      else
+        missingCount = missingCount + 1
+        table.insert(lines, {
+          itemId = itemId, name = SPP.Data:GetItemName(itemId),
+          quantity = qty, unitPrice = nil, lineCost = nil, provider = nil
+        })
+      end
+    end
+  elseif selected and selected.reagents then
+    for _, reagent in ipairs(selected.reagents) do
+      local unitPrice, provider = SPP.Price:GetUnitPrice(reagent.itemId)
+      if unitPrice then
+        local lineCost = unitPrice * (reagent.quantity or 1)
+        total = total + lineCost
+        table.insert(lines, {
+          itemId = reagent.itemId, name = reagent.name or SPP.Data:GetItemName(reagent.itemId),
+          quantity = reagent.quantity or 1, unitPrice = unitPrice, lineCost = lineCost, provider = provider
+        })
+      else
+        missingCount = missingCount + 1
+        table.insert(lines, {
+          itemId = reagent.itemId, name = reagent.name or SPP.Data:GetItemName(reagent.itemId),
+          quantity = reagent.quantity or 1, unitPrice = nil, lineCost = nil, provider = nil
+        })
+      end
+    end
+  end
+
+  local craftCost = (missingCount == 0 and #lines > 0) and total or nil
+  local profit, profitDetails
+  if recipe and craftCost then
+    profit, profitDetails = SPP.Price:GetRecipeProfit(recipe, priceOptions)
+  end
+
+  return {
+    craftCost = craftCost,
+    partialCost = total,
+    missingCount = missingCount,
+    lines = lines,
+    profit = profit,
+    profitDetails = profitDetails
+  }
+end
+
+function SPP.RecipeOverlay:FormatChanceText(breakdown)
+  if not breakdown then return "" end
+  local hex = COLOR_HEX[breakdown.color] or "|cffffffff"
+  if breakdown.chance >= 0.999 then
+    return hex .. "100% skill-up|r"
+  elseif breakdown.chance > 0 then
+    local pct = math.floor(breakdown.chance * 100 + 0.5)
+    return string.format("%s%d%% (~%.1fx)|r", hex, pct, breakdown.expectedCrafts or (1 / breakdown.chance))
+  elseif breakdown.color == "locked" then
+    return string.format("%sReq. %d|r", hex, breakdown.learn or 1)
+  end
+  return hex .. "0% (gray)|r"
+end
+
+function SPP.RecipeOverlay:FormatBreakpointsText(breakdown)
+  if not breakdown then return "Skill range unavailable" end
+  return string.format("|cffff8000%d|r  |cffffe626%d|r  |cff40e659%d|r  |cff999999%d|r",
+    breakdown.orange, breakdown.yellow, breakdown.green, breakdown.gray)
+end
+
+local function showBarTooltip(region, breakdown, recipeName)
+  if not breakdown then return end
+  GameTooltip:SetOwner(region, "ANCHOR_TOP")
+  GameTooltip:SetText((recipeName or "Recipe") .. " — Skill-up chance", 1, 1, 1)
+  GameTooltip:AddDoubleLine("Current skill", tostring(breakdown.skill), 0.7, 0.8, 1, 1, 1, 1)
+  local pctText = breakdown.chance > 0
+    and string.format("%.0f%% (~%.2f crafts / point)", breakdown.chance * 100, breakdown.expectedCrafts or 1)
+    or "0% (no skill-up)"
+  GameTooltip:AddDoubleLine("Chance right now", pctText, 0.7, 0.8, 1, 1, 0.82, 0)
+  GameTooltip:AddLine(" ")
+  if breakdown.orangeSpan > 0 then
+    GameTooltip:AddDoubleLine(
+      string.format("Orange (100%%): %d - %d", breakdown.orange, breakdown.yellow - 1),
+      string.format("%d pts (%d left)", breakdown.orangeSpan, breakdown.orangeLeft),
+      1, 0.5, 0, 1, 1, 1
+    )
+  end
+  if breakdown.yellowSpan > 0 then
+    GameTooltip:AddDoubleLine(
+      string.format("Yellow (100%%->50%%): %d - %d", breakdown.yellow, breakdown.green - 1),
+      string.format("%d pts (%d left)", breakdown.yellowSpan, breakdown.yellowLeft),
+      1, 0.9, 0.15, 1, 1, 1
+    )
+  end
+  if breakdown.greenSpan > 0 then
+    GameTooltip:AddDoubleLine(
+      string.format("Green (50%%->0%%): %d - %d", breakdown.green, breakdown.gray - 1),
+      string.format("%d pts (%d left)", breakdown.greenSpan, breakdown.greenLeft),
+      0.25, 0.9, 0.35, 1, 1, 1
+    )
+  end
+  GameTooltip:AddDoubleLine("Gray (0%):", tostring(breakdown.gray) .. "+", 0.65, 0.65, 0.65, 0.65, 0.65, 0.65)
+  GameTooltip:Show()
+end
+
+local function showCostTooltip(region, costSummary, recipeName)
+  if not costSummary then return end
+  GameTooltip:SetOwner(region, "ANCHOR_TOP")
+  GameTooltip:SetText((recipeName or "Recipe") .. " — Craft cost", 1, 1, 1)
+  for _, line in ipairs(costSummary.lines or {}) do
+    local left = string.format("%s x%d", line.name, line.quantity)
+    if line.lineCost then
+      local prov = line.provider and (" [" .. line.provider .. "]") or ""
+      GameTooltip:AddDoubleLine(left, SPP:FormatMoney(line.lineCost) .. prov, 0.9, 0.9, 0.9, 1, 1, 1)
+    else
+      GameTooltip:AddDoubleLine(left, "No price", 0.9, 0.9, 0.9, 1, 0.35, 0.25)
+    end
+  end
+  GameTooltip:AddLine(" ")
+  if costSummary.craftCost then
+    GameTooltip:AddDoubleLine("Total craft cost", SPP:FormatMoney(costSummary.craftCost), 0.7, 0.8, 1, 1, 0.82, 0)
+  elseif costSummary.missingCount > 0 then
+    GameTooltip:AddDoubleLine("Missing prices", tostring(costSummary.missingCount) .. " reagent(s) — scan AH", 1, 0.45, 0.25, 1, 0.82, 0.2)
+  end
+  local details = costSummary.profitDetails
+  if costSummary.profit and details then
+    GameTooltip:AddDoubleLine("AH value (after 5% cut)", SPP:FormatMoney(details.netRevenue), 0.7, 0.8, 1, 1, 1, 1)
+    local marginText = details.margin and string.format(" (%.0f%%)", details.margin * 100) or ""
+    local r, g, b = costSummary.profit >= 0 and 0.45 or 1, costSummary.profit >= 0 and 1 or 0.35, costSummary.profit >= 0 and 0.45 or 0.25
+    GameTooltip:AddDoubleLine("Net profit", formatSignedMoney(costSummary.profit) .. marginText, 0.7, 0.8, 1, r, g, b)
+  end
+  GameTooltip:Show()
+end
+
+function SPP.RecipeOverlay:GetOrCreatePanel(parent)
+  self.panels = self.panels or {}
+  if self.panels[parent] then return self.panels[parent] end
+
+  local schematicForm = parent == ProfessionsFrame and parent.CraftingPage and parent.CraftingPage.SchematicForm or nil
+  local host = schematicForm or parent
+  local width = schematicForm and 386 or 334
+  local barWidth = width - 24
+
+  local panel = CreateFrame("Frame", nil, host, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  panel:SetSize(width, 74)
+  panel:SetClampedToScreen(true)
+  panel:EnableMouse(true)
+  panel:SetBackdrop({
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+    insets = { left = 3, right = 3, top = 3, bottom = 3 }
+  })
+  panel:SetBackdropColor(0.02, 0.025, 0.02, 0.96)
+  panel:SetBackdropBorderColor(0.42, 0.46, 0.4, 0.95)
+  local bg = panel:CreateTexture(nil, "BACKGROUND")
+  bg:SetPoint("TOPLEFT", 4, -4)
+  bg:SetPoint("BOTTOMRIGHT", -4, 4)
+  bg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  bg:SetVertexColor(0.012, 0.016, 0.012, 0.96)
+
+  if schematicForm then
+    panel:SetPoint("BOTTOMLEFT", schematicForm, "BOTTOMLEFT", 18, 8)
+  else
+    panel:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 14, 2)
+  end
+  if panel.SetFrameLevel and host.GetFrameLevel then
+    panel:SetFrameLevel(host:GetFrameLevel() + 15)
+  end
+
+  panel.barWidth = barWidth
+
+  -- Top strip: breakpoint numbers (left) + live skill-up % (right)
+  panel.breakpointsText = label(panel, "", "GameFontHighlightSmall")
+  panel.breakpointsText:SetPoint("TOPLEFT", 12, -8)
+  panel.breakpointsText:SetWidth(barWidth - 115)
+  panel.breakpointsText:SetJustifyH("LEFT")
+  constrainLine(panel.breakpointsText, 14)
+
+  panel.chanceText = label(panel, "", "GameFontHighlightSmall")
+  panel.chanceText:SetPoint("TOPRIGHT", -12, -8)
+  panel.chanceText:SetWidth(120)
+  panel.chanceText:SetJustifyH("RIGHT")
+  constrainLine(panel.chanceText, 14)
+
+  -- Interactive 3-segment skill-up color bar
+  local barFrame = CreateFrame("Frame", nil, panel)
+  barFrame:SetSize(barWidth, 12)
+  barFrame:SetPoint("TOPLEFT", 12, -25)
+  barFrame:EnableMouse(true)
+  barFrame.track = barFrame:CreateTexture(nil, "BACKGROUND")
+  barFrame.track:SetAllPoints()
+  barFrame.track:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barFrame.track:SetVertexColor(0.18, 0.19, 0.18, 1)
+
+  barFrame.orangeSeg = barFrame:CreateTexture(nil, "ARTWORK")
+  barFrame.orangeSeg:SetHeight(10)
+  barFrame.orangeSeg:SetPoint("LEFT", 1, 0)
+  barFrame.orangeSeg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barFrame.orangeSeg:SetVertexColor(1, 0.5, 0, 1)
+
+  barFrame.yellowSeg = barFrame:CreateTexture(nil, "ARTWORK")
+  barFrame.yellowSeg:SetHeight(10)
+  barFrame.yellowSeg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barFrame.yellowSeg:SetVertexColor(1, 0.9, 0.15, 1)
+
+  barFrame.greenSeg = barFrame:CreateTexture(nil, "ARTWORK")
+  barFrame.greenSeg:SetHeight(10)
+  barFrame.greenSeg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barFrame.greenSeg:SetVertexColor(0.25, 0.9, 0.35, 1)
+
+  barFrame.marker = barFrame:CreateTexture(nil, "OVERLAY")
+  barFrame.marker:SetSize(2, 14)
+  barFrame.marker:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barFrame.marker:SetVertexColor(1, 1, 1, 1)
+
+  barFrame:SetScript("OnEnter", function(region)
+    showBarTooltip(region, panel.breakdown, panel.recipeName)
+  end)
+  barFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  panel.barFrame = barFrame
+
+  -- Bottom interactive cost & profit strip
+  local costFrame = CreateFrame("Frame", nil, panel)
+  costFrame:SetSize(barWidth, 26)
+  costFrame:SetPoint("BOTTOMLEFT", 12, 6)
+  costFrame:EnableMouse(true)
+
+  panel.costText = label(costFrame, "", "GameFontNormalSmall")
+  panel.costText:SetPoint("TOPLEFT", 0, -2)
+  panel.costText:SetWidth(barWidth)
+  panel.costText:SetJustifyH("LEFT")
+  constrainLine(panel.costText, 14)
+
+  panel.profitText = label(costFrame, "", "GameFontDisableSmall")
+  panel.profitText:SetPoint("BOTTOMLEFT", 0, 0)
+  panel.profitText:SetWidth(barWidth)
+  panel.profitText:SetJustifyH("LEFT")
+  constrainLine(panel.profitText, 13)
+
+  costFrame:SetScript("OnEnter", function(region)
+    showCostTooltip(region, panel.costSummary, panel.recipeName)
+  end)
+  costFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  panel.costFrame = costFrame
+
+  panel:Hide()
+  self.panels[parent] = panel
+  return panel
+end
+
+function SPP.RecipeOverlay:RenderBar(panel, breakdown)
+  local bar = panel.barFrame
+  local innerWidth = (panel.barWidth or 310) - 2
+  if not breakdown or breakdown.totalSpan <= 0 then
+    bar.orangeSeg:Hide()
+    bar.yellowSeg:Hide()
+    bar.greenSeg:Hide()
+    bar.marker:Hide()
+    return
+  end
+
+  local cursor = 1
+  local function placeSegment(tex, span)
+    if span > 0 then
+      local w = math.max(1, math.floor((span / breakdown.totalSpan) * innerWidth + 0.5))
+      if cursor + w > innerWidth + 1 then w = math.max(1, innerWidth + 1 - cursor) end
+      tex:ClearAllPoints()
+      tex:SetPoint("LEFT", bar, "LEFT", cursor, 0)
+      tex:SetWidth(w)
+      tex:Show()
+      cursor = cursor + w
+    else
+      tex:Hide()
+    end
+  end
+
+  placeSegment(bar.orangeSeg, breakdown.orangeSpan)
+  placeSegment(bar.yellowSeg, breakdown.yellowSpan)
+  placeSegment(bar.greenSeg, breakdown.greenSpan)
+
+  local markerX = 1 + math.floor(breakdown.markerRatio * (innerWidth - 2) + 0.5)
+  bar.marker:ClearAllPoints()
+  bar.marker:SetPoint("LEFT", bar, "LEFT", markerX, 0)
+  bar.marker:Show()
+end
+
+function SPP.RecipeOverlay:Update(parent, mode)
+  parent = parent or self.activeParent
+  mode = mode or self.activeMode or "trade"
+  if not parent then return false end
+  self.activeParent = parent
+  self.activeMode = mode
+
+  if parent.IsShown and not parent:IsShown() then
+    local existing = self.panels and self.panels[parent]
+    if existing then existing:Hide() end
+    return false
+  end
+
+  local recipe, selected, _, currentSkill = self:ResolveSelectedRecipe(mode)
+  local panel = self:GetOrCreatePanel(parent)
+  if not recipe and not selected then
+    panel:Hide()
+    return false
+  end
+
+  panel.recipeName = (recipe and recipe[SPP.R.NAME]) or (selected and selected.name) or "Recipe"
+  local breakdown = recipe and SPP.Data:GetSkillupBreakdown(recipe, currentSkill) or nil
+  panel.breakdown = breakdown
+  panel.breakpointsText:SetText(self:FormatBreakpointsText(breakdown))
+  panel.chanceText:SetText(self:FormatChanceText(breakdown))
+  self:RenderBar(panel, breakdown)
+
+  local costSummary = self:ComputeCostSummary(recipe, selected)
+  panel.costSummary = costSummary
+  if costSummary.craftCost then
+    panel.costText:SetText("Craft cost: |cffffffff" .. SPP:FormatMoney(costSummary.craftCost) .. "|r")
+  elseif costSummary.missingCount > 0 then
+    panel.costText:SetText(string.format("Craft cost: |cffffd34e? (%d missing — scan AH)|r", costSummary.missingCount))
+  else
+    panel.costText:SetText("Craft cost: |cff999999n/a|r")
+  end
+
+  local details = costSummary.profitDetails
+  if costSummary.profit and details then
+    local color = costSummary.profit >= 0 and "|cff75c94f" or "|cffff5544"
+    local margin = details.margin and string.format(" (%.0f%%)", details.margin * 100) or ""
+    panel.profitText:SetText(string.format("AH: %s  |  Profit: %s%s%s|r",
+      SPP:FormatMoney(details.grossRevenue), color, formatSignedMoney(costSummary.profit), margin))
+  elseif recipe and recipe[SPP.R.OUTPUT] then
+    panel.profitText:SetText("AH output price not cached (hover for reagent costs)")
+  else
+    panel.profitText:SetText("Hover bar or cost for full breakdown")
+  end
+
+  panel:Show()
+  return true
+end
+
+function SPP.RecipeOverlay:InstallHooks()
+  if not hooksecurefunc then return end
+  if ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+    and ProfessionsFrame.CraftingPage.SchematicForm.Init and not self.hookedSchematic then
+    self.hookedSchematic = true
+    hooksecurefunc(ProfessionsFrame.CraftingPage.SchematicForm, "Init", function()
+      SPP.RecipeOverlay:Update(ProfessionsFrame, "trade")
+    end)
+  end
+  if TradeSkillFrame_SetSelection and not self.hookedTradeSkill then
+    self.hookedTradeSkill = true
+    hooksecurefunc("TradeSkillFrame_SetSelection", function()
+      SPP.RecipeOverlay:Update(ProfessionsFrame or TradeSkillFrame, "trade")
+    end)
+  end
+  if CraftFrame_SetSelection and not self.hookedCraft then
+    self.hookedCraft = true
+    hooksecurefunc("CraftFrame_SetSelection", function()
+      SPP.RecipeOverlay:Update(CraftFrame, "craft")
+    end)
+  end
+end
+
+function SPP.RecipeOverlay:Attach(parent, mode)
+  if not parent then return false end
+  self:InstallHooks()
+  return self:Update(parent, mode)
+end
