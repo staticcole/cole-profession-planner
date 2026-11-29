@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.29-tbc
+----------
+
+- Added a Mastercraft-style craft-page overlay (RecipeOverlay) directly on ProfessionsFrame, TradeSkillFrame, and CraftFrame.
+- Displays a proportional Orange/Yellow/Green skill-up color bar with a live current-skill marker, breakpoint numbers, live skill-up probability percentage, and expected crafts per point, plus a detailed hover tooltip showing remaining points in each color.
+- Displays live craft cost, AH value, net profit, and ROI% (after 5% AH cut) directly on the craft page with an itemized per-reagent cost breakdown tooltip.
+- Added live skill-up percentage to the Docked Guide companion panel.
+
 0.9.28-tbc
 ----------
 

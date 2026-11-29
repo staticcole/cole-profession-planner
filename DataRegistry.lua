@@ -1,7 +1,8 @@
 SPP = SPP or {}
 SPP.Data = SPP.Data or {
   professions = {}, outputs = {}, conversions = {}, conversionOutputs = {},
-  vendorRecipesByNpc = {}, recipeVendorPrices = {}, vendorRecipeItems = {}, recipesByRecipeItem = {}
+  vendorRecipesByNpc = {}, recipeVendorPrices = {}, vendorRecipeItems = {},
+  recipesByRecipeItem = {}, bySpellId = {}
 }
 
 SPP.R = {
@@ -47,8 +48,12 @@ function SPP.Data:Finalize()
   wipe(self.recipeVendorPrices)
   wipe(self.vendorRecipeItems)
   wipe(self.recipesByRecipeItem)
+  self.bySpellId = self.bySpellId or {}
+  wipe(self.bySpellId)
   for _, recipes in pairs(self.professions) do
     for _, recipe in ipairs(recipes) do
+      local spellId = recipe[SPP.R.SPELL]
+      if spellId then self.bySpellId[spellId] = recipe end
       local output = recipe[SPP.R.OUTPUT]
       if output then
         self.outputs[output] = self.outputs[output] or {}
@@ -269,6 +274,74 @@ function SPP.Data:GetColor(recipe, skill)
   if green > 0 and skill < green then return "yellow" end
   if gray > 0 and skill < gray then return "green" end
   return "gray"
+end
+
+function SPP.Data:GetRecipeBySpellId(spellId)
+  if not spellId then return nil end
+  if self.bySpellId and self.bySpellId[spellId] then return self.bySpellId[spellId] end
+  for _, recipes in pairs(self.professions) do
+    for _, recipe in ipairs(recipes) do
+      if recipe[SPP.R.SPELL] == spellId then return recipe end
+    end
+  end
+  return nil
+end
+
+function SPP.Data:GetRecipeByName(name, profession)
+  if not name then return nil end
+  if profession and self.professions[profession] then
+    for _, recipe in ipairs(self.professions[profession]) do
+      if recipe[SPP.R.NAME] == name then return recipe end
+    end
+  end
+  for _, recipes in pairs(self.professions) do
+    for _, recipe in ipairs(recipes) do
+      if recipe[SPP.R.NAME] == name then return recipe end
+    end
+  end
+  return nil
+end
+
+function SPP.Data:GetSkillupBreakdown(recipe, skill)
+  if not recipe then return nil end
+  local R = SPP.R
+  local learn = recipe[R.LEARN] or 1
+  local orange = recipe[R.ORANGE] or learn
+  local yellow = math.max(orange, recipe[R.YELLOW] or orange)
+  local green = math.max(yellow, recipe[R.GREEN] or yellow)
+  local gray = math.max(green, recipe[R.GRAY] or green)
+  local current = skill or learn
+  local chance = self:GetSkillupChance(recipe, current)
+  local color = self:GetColor(recipe, current)
+  local orangeSpan = math.max(0, yellow - orange)
+  local yellowSpan = math.max(0, green - yellow)
+  local greenSpan = math.max(0, gray - green)
+  local totalSpan = orangeSpan + yellowSpan + greenSpan
+  local markerRatio = 0
+  if totalSpan > 0 then
+    markerRatio = math.max(0, math.min(1, (current - orange) / totalSpan))
+  elseif current >= gray then
+    markerRatio = 1
+  end
+  return {
+    learn = learn,
+    orange = orange,
+    yellow = yellow,
+    green = green,
+    gray = gray,
+    skill = current,
+    color = color,
+    chance = chance,
+    expectedCrafts = chance > 0 and (1 / chance) or nil,
+    orangeSpan = orangeSpan,
+    yellowSpan = yellowSpan,
+    greenSpan = greenSpan,
+    totalSpan = totalSpan,
+    orangeLeft = math.max(0, yellow - math.max(current, orange)),
+    yellowLeft = math.max(0, green - math.max(current, yellow)),
+    greenLeft = math.max(0, gray - math.max(current, green)),
+    markerRatio = markerRatio
+  }
 end
 
 function SPP.Data:GetSkillupChance(recipe, skill)

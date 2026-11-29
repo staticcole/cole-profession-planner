@@ -333,8 +333,10 @@ function SPP.Companion:Update()
     or UNKNOWN_ICON
   frame.icon:SetTexture(texture)
   frame.recipeName:SetText(recipe[SPP.R.NAME])
-  frame.stepMeta:SetText(string.format("Skill %d -> %d  |  ~%d craft%s",
-    math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0, remainingCrafts, remainingCrafts == 1 and "" or "s"))
+  local chance = SPP.Data:GetSkillupChance(recipe, rank or step.fromSkill or 1)
+  local chanceSuffix = chance > 0 and string.format(" (%d%%)", math.floor(chance * 100 + 0.5)) or ""
+  frame.stepMeta:SetText(string.format("%d->%d%s | ~%d craft%s",
+    math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0, chanceSuffix, remainingCrafts, remainingCrafts == 1 and "" or "s"))
 
   local spellId = recipe[SPP.R.SPELL]
   local known = (SPP.UI and SPP.UI.knownRecipes and SPP.UI.knownRecipes[spellId])
