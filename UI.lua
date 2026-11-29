@@ -185,23 +185,75 @@ local function editBox(parent, width, numeric)
   return edit
 end
 
-local function dropdown(parent, width, values, onSelect)
-  local menu = CreateFrame("Frame", nil, parent, "UIDropDownMenuTemplate")
-  UIDropDownMenu_SetWidth(menu, width)
-  UIDropDownMenu_Initialize(menu, function()
-    for index, value in ipairs(values()) do
-      local info = UIDropDownMenu_CreateInfo()
-      info.text = value.label or value
-      info.value = value.value or index
-      info.func = function()
-        UIDropDownMenu_SetSelectedValue(menu, info.value)
-        UIDropDownMenu_SetText(menu, info.text)
-        onSelect(info.value, info.text)
+function SPP.UI:SetDropdownSelection(menu, value, text)
+  if not menu then return end
+  menu.selectedValue = value
+  if menu.isModernDropdown then
+    if text then
+      if menu.OverrideText then
+        menu:OverrideText(text)
+      elseif menu.SetText then
+        menu:SetText(text)
       end
-      UIDropDownMenu_AddButton(info)
     end
-  end)
+  else
+    if UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(menu, value) end
+    if text and UIDropDownMenu_SetText then UIDropDownMenu_SetText(menu, text) end
+  end
+end
+
+local function dropdown(parent, width, values, onSelect)
+  if UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton then
+    local menu = CreateFrame("Frame", nil, parent, "UIDropDownMenuTemplate")
+    UIDropDownMenu_SetWidth(menu, width)
+    UIDropDownMenu_Initialize(menu, function()
+      for index, value in ipairs(values()) do
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = value.label or value
+        info.value = value.value or index
+        info.func = function()
+          SPP.UI:SetDropdownSelection(menu, info.value, info.text)
+          onSelect(info.value, info.text)
+        end
+        UIDropDownMenu_AddButton(info)
+      end
+    end)
+    return menu
+  end
+
+  local ok, menu = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+  if not ok or not menu then
+    menu = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  end
+  menu.isModernDropdown = true
+  menu:SetSize(width + 16, 24)
+  if menu.SetupMenu then
+    menu:SetupMenu(function(_, rootDescription)
+      for index, value in ipairs(values()) do
+        local itemText = type(value) == "table" and value.label or tostring(value)
+        local itemValue = type(value) == "table" and value.value or index
+        local function isSelected() return menu.selectedValue == itemValue end
+        local function setSelected()
+          SPP.UI:SetDropdownSelection(menu, itemValue, itemText)
+          onSelect(itemValue, itemText)
+        end
+        if rootDescription.CreateRadio then
+          rootDescription:CreateRadio(itemText, isSelected, setSelected)
+        elseif rootDescription.CreateButton then
+          rootDescription:CreateButton(itemText, setSelected)
+        end
+      end
+    end)
+  end
   return menu
+end
+
+local function positionDropdown(menu, parent, classicX, classicY)
+  if menu.isModernDropdown then
+    menu:SetPoint("TOPLEFT", parent, "TOPLEFT", classicX + 10, classicY - 2)
+  else
+    menu:SetPoint("TOPLEFT", parent, "TOPLEFT", classicX, classicY)
+  end
 end
 
 local function formatSignedMoney(copper)
@@ -874,17 +926,17 @@ function SPP.UI:LoadSavedPlan(profession)
   self.skipUnavailableProgressionValue = plan.skipUnavailableProgression == true
   self.plan, self.planMessage = plan, nil
   self.planOffset, self.shoppingOffset = 0, 0
+  local client = SPP.Client:GetInfo()
   if self.expansionMenu then
-    UIDropDownMenu_SetSelectedValue(self.expansionMenu, self.expansion)
-    UIDropDownMenu_SetText(self.expansionMenu, EXPANSIONS[self.expansion])
+    local expLabel = client.isForever and "WoW Forever" or EXPANSIONS[self.expansion]
+    self:SetDropdownSelection(self.expansionMenu, self.expansion, expLabel)
   end
   if self.phaseMenu then
-    UIDropDownMenu_SetSelectedValue(self.phaseMenu, self.phase)
-    UIDropDownMenu_SetText(self.phaseMenu, phaseLabel(self.expansion, self.phase))
+    self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
   end
   if self.routeModeMenu then
-    UIDropDownMenu_SetSelectedValue(self.routeModeMenu, self.routeMode)
-    UIDropDownMenu_SetText(self.routeModeMenu, self.routeMode == "fast" and ROUTE_MODES[1].label or ROUTE_MODES[2].label)
+    self:SetDropdownSelection(self.routeModeMenu, self.routeMode,
+      self.routeMode == "fast" and ROUTE_MODES[1].label or ROUTE_MODES[2].label)
   end
   if self.includeVendorRecipes then self.includeVendorRecipes:SetChecked(self.includeVendorRecipesValue) end
   if self.skipUnavailableProgression then
@@ -1122,13 +1174,12 @@ function SPP.UI:Create()
     self.offset, self.planOffset, self.shoppingOffset = 0, 0, 0
     self:Refresh()
   end)
-  self.professionMenu:SetPoint("TOPLEFT", 38, -31)
-  UIDropDownMenu_SetSelectedValue(self.professionMenu, self.profession)
+  positionDropdown(self.professionMenu, self.settingsPanel, 38, -31)
   local selectedProfessionLabel = "Alchemy"
   for _, choice in ipairs(professionChoices) do
     if choice.value == self.profession then selectedProfessionLabel = choice.label break end
   end
-  UIDropDownMenu_SetText(self.professionMenu, selectedProfessionLabel)
+  self:SetDropdownSelection(self.professionMenu, self.profession, selectedProfessionLabel)
   self.openProfessionButton = CreateFrame("Button", nil, self.settingsPanel, "UIPanelButtonTemplate")
   self.openProfessionButton:SetSize(26, 26)
   self.openProfessionButton:SetPoint("TOPLEFT", 8, -32)
@@ -1153,15 +1204,13 @@ function SPP.UI:Create()
     self.expansion = value
     self.phase = SPP.Client:GetDefaultPhase(value)
     if self.phaseMenu then
-      UIDropDownMenu_SetSelectedValue(self.phaseMenu, self.phase)
-      UIDropDownMenu_SetText(self.phaseMenu, phaseLabel(self.expansion, self.phase))
+      self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
     end
     self.offset, self.plan = 0, nil
     self:Refresh()
   end)
-  self.expansionMenu:SetPoint("TOPLEFT", 0, -70)
-  UIDropDownMenu_SetSelectedValue(self.expansionMenu, self.expansion)
-  UIDropDownMenu_SetText(self.expansionMenu, expansionChoices[self.expansion] or EXPANSIONS[self.expansion])
+  positionDropdown(self.expansionMenu, self.settingsPanel, 0, -70)
+  self:SetDropdownSelection(self.expansionMenu, self.expansion, expansionChoices[self.expansion] or EXPANSIONS[self.expansion])
 
   self.phaseMenu = dropdown(self.settingsPanel, 174, function()
     local maxPhase = self.expansion == 1 and 6 or self.expansion == 2 and 5 or 4
@@ -1173,9 +1222,8 @@ function SPP.UI:Create()
     self.offset, self.plan = 0, nil
     self:Refresh()
   end)
-  self.phaseMenu:SetPoint("TOPLEFT", 0, -105)
-  UIDropDownMenu_SetSelectedValue(self.phaseMenu, self.phase)
-  UIDropDownMenu_SetText(self.phaseMenu, phaseLabel(self.expansion, self.phase))
+  positionDropdown(self.phaseMenu, self.settingsPanel, 0, -105)
+  self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
 
   local fromLabel = label(self.settingsPanel, "From")
   fromLabel:SetPoint("TOPLEFT", 10, -151)
@@ -1201,17 +1249,18 @@ function SPP.UI:Create()
     self.planOffset, self.shoppingOffset = 0, 0
     self:Refresh()
   end)
-  self.routeModeMenu:SetPoint("TOPLEFT", 0, -199)
-  UIDropDownMenu_SetSelectedValue(self.routeModeMenu, self.routeMode)
-  UIDropDownMenu_SetText(self.routeModeMenu, self.routeMode == "fast" and ROUTE_MODES[1].label or ROUTE_MODES[2].label)
-  self.routeModeMenu:SetScript("OnEnter", function(control)
+  positionDropdown(self.routeModeMenu, self.settingsPanel, 0, -199)
+  self:SetDropdownSelection(self.routeModeMenu, self.routeMode,
+    self.routeMode == "fast" and ROUTE_MODES[1].label or ROUTE_MODES[2].label)
+  local hookOrSet = self.routeModeMenu.HookScript or self.routeModeMenu.SetScript
+  hookOrSet(self.routeModeMenu, "OnEnter", function(control)
     GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
     GameTooltip:SetText("Calculation mode")
     GameTooltip:AddLine("Fast favors guaranteed orange skill-ups and shorter craft time.", 1, 1, 1, true)
     GameTooltip:AddLine("Economy allows green recipes and minimizes the full material cost.", 0.75, 0.9, 0.75, true)
     GameTooltip:Show()
   end)
-  self.routeModeMenu:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  hookOrSet(self.routeModeMenu, "OnLeave", function() GameTooltip:Hide() end)
 
   self.useBags = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.useBags:SetSize(24, 24)
@@ -1798,7 +1847,7 @@ function SPP.UI:Refresh()
   local choices = SPP.Client:GetProfessionChoices()
   for _, choice in ipairs(choices) do
     if choice.value == self.profession then
-      UIDropDownMenu_SetText(self.professionMenu, choice.label)
+      self:SetDropdownSelection(self.professionMenu, self.profession, choice.label)
       break
     end
   end

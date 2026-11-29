@@ -1,15 +1,25 @@
+local ADDON_NAME = ...
 local addon = CreateFrame("Frame")
-addon:RegisterEvent("ADDON_LOADED")
-addon:RegisterEvent("PLAYER_LOGIN")
-addon:RegisterEvent("TRADE_SKILL_SHOW")
-addon:RegisterEvent("CRAFT_SHOW")
-addon:RegisterEvent("TRADE_SKILL_UPDATE")
-addon:RegisterEvent("CRAFT_UPDATE")
-addon:RegisterEvent("SKILL_LINES_CHANGED")
-addon:RegisterEvent("MERCHANT_SHOW")
-addon:RegisterEvent("MERCHANT_UPDATE")
-addon:RegisterEvent("AUCTION_HOUSE_SHOW")
-addon:RegisterEvent("BAG_UPDATE_DELAYED")
+
+local function safeRegisterEvent(frame, eventName)
+  if frame and frame.RegisterEvent then
+    pcall(frame.RegisterEvent, frame, eventName)
+  end
+end
+
+safeRegisterEvent(addon, "ADDON_LOADED")
+safeRegisterEvent(addon, "PLAYER_LOGIN")
+safeRegisterEvent(addon, "TRADE_SKILL_SHOW")
+safeRegisterEvent(addon, "TRADE_SKILL_UPDATE")
+safeRegisterEvent(addon, "TRADE_SKILL_LIST_UPDATE")
+safeRegisterEvent(addon, "TRADE_SKILL_DATA_SOURCE_CHANGED")
+safeRegisterEvent(addon, "CRAFT_SHOW")
+safeRegisterEvent(addon, "CRAFT_UPDATE")
+safeRegisterEvent(addon, "SKILL_LINES_CHANGED")
+safeRegisterEvent(addon, "MERCHANT_SHOW")
+safeRegisterEvent(addon, "MERCHANT_UPDATE")
+safeRegisterEvent(addon, "AUCTION_HOUSE_SHOW")
+safeRegisterEvent(addon, "BAG_UPDATE_DELAYED")
 
 local function currentTime()
   local serverTime = GetServerTime and GetServerTime() or nil
@@ -133,8 +143,7 @@ local function slashCommand(message)
     local info = SPP.Client:Detect()
     if SPP.UI.frame then
       SPP.UI.phase = info.phase
-      UIDropDownMenu_SetSelectedValue(SPP.UI.phaseMenu, info.phase)
-      UIDropDownMenu_SetText(SPP.UI.phaseMenu, "Phase " .. info.phase .. (phaseArg == "auto" and " (auto)" or ""))
+      SPP.UI:SetDropdownSelection(SPP.UI.phaseMenu, info.phase, "Phase " .. info.phase .. (phaseArg == "auto" and " (auto)" or ""))
       SPP.UI:Refresh()
     end
     print("|cff75c94fCole:|r phase " .. info.phase .. " (" .. info.phaseBasis .. ")")
@@ -258,7 +267,7 @@ local function addProfessionButton(tradeSkillParent, closeButton)
 end
 
 addon:SetScript("OnEvent", function(_, event, name)
-  if event == "ADDON_LOADED" and name == "ColeProfessionPlanner" then
+  if event == "ADDON_LOADED" and (name == ADDON_NAME or name == "ColeProfessionPlanner") then
     ColeProfessionPlannerDB = ColeProfessionPlannerDB or SolProfessionPlannerDB or {}
     ColeProfessionPlannerDB.manualPrices = ColeProfessionPlannerDB.manualPrices or {}
     ColeProfessionPlannerDB.volumePrices = ColeProfessionPlannerDB.volumePrices or {}
@@ -277,11 +286,19 @@ addon:SetScript("OnEvent", function(_, event, name)
     SLASH_COLEPROFESSIONPLANNER2 = "/cpp"
     SLASH_COLEPROFESSIONPLANNER3 = "/spp"
     SlashCmdList.COLEPROFESSIONPLANNER = slashCommand
+    if IsLoggedIn and IsLoggedIn() then
+      SPP.Minimap:Create()
+    end
   elseif event == "PLAYER_LOGIN" then
     SPP.Minimap:Create()
     SPP.CraftList:UpdateButtons()
     SPP.Client:RecordCharacterProfessions()
-    if C_Timer and C_Timer.After then C_Timer.After(1, function() SPP.Client:RecordCharacterProfessions() end) end
+    if C_Timer and C_Timer.After then
+      C_Timer.After(1, function()
+        SPP.Minimap:RefreshPosition()
+        SPP.Client:RecordCharacterProfessions()
+      end)
+    end
   elseif event == "TRADE_SKILL_SHOW" then
     SPP.UI:CacheTradeSkillIcons()
     local parent = ProfessionsFrame or TradeSkillFrame
@@ -310,7 +327,8 @@ addon:SetScript("OnEvent", function(_, event, name)
         if SPP.Companion then SPP.Companion:Attach(parent, "craft") end
       end)
     end
-  elseif event == "TRADE_SKILL_UPDATE" and (ProfessionsFrame or TradeSkillFrame) then
+  elseif (event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED")
+    and (ProfessionsFrame or TradeSkillFrame) then
     SPP.UI:CacheTradeSkillIcons()
     SPP.CraftList:AttachProfessionButton(ProfessionsFrame or TradeSkillFrame, "trade")
     SPP.CraftList:UpdateManager()

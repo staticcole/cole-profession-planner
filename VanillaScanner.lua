@@ -63,13 +63,13 @@ function SPP.VanillaScanner:RegisterEvents(mode)
   local frame = self:EnsureEventFrame()
   if not frame or not frame.RegisterEvent then return end
   if frame.UnregisterAllEvents then frame:UnregisterAllEvents() end
-  frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
+  pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_CLOSED")
   if mode == "modern" then
-    frame:RegisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
-    frame:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
-    frame:RegisterEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+    pcall(frame.RegisterEvent, frame, "COMMODITY_SEARCH_RESULTS_UPDATED")
+    pcall(frame.RegisterEvent, frame, "ITEM_SEARCH_RESULTS_UPDATED")
+    pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
   elseif mode == "classic" then
-    frame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
+    pcall(frame.RegisterEvent, frame, "AUCTION_ITEM_LIST_UPDATE")
   end
 end
 

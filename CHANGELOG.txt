@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.28-tbc
+----------
+
+- Fixed Core.lua load-time crash on WoW Forever (1.60.1 / modern 12.x engine) caused by registering removed legacy CRAFT_SHOW and CRAFT_UPDATE events, which prevented the minimap icon and /cole from initializing.
+- Added modern WowStyle1DropdownTemplate dropdown support alongside classic UIDropDownMenuTemplate so the planner UI opens cleanly on WoW Forever without legacy dropdown globals.
+- Added AddonCompartmentFrame registration, raised minimap button frame level above modern minimap borders, and guarded against zero minimap width during early login.
+
 0.9.27-tbc
 ----------
 
