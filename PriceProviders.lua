@@ -32,6 +32,10 @@ function SPP.Price:GetAuctionPrice(itemId)
   local price, provider
   local volumePrice = SPP.Auctionator and SPP.Auctionator.GetVolumeUnitPrice and SPP.Auctionator:GetVolumeUnitPrice(itemId)
   if validPrice(volumePrice) then price, provider = volumePrice, "Auctionator (quantity)" end
+  if not price and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    local vanillaPrice, _, vanillaSource = SPP.VanillaScanner:GetStoredPrice(itemId)
+    if validPrice(vanillaPrice) then price, provider = vanillaPrice, vanillaSource or "Cole AH Scan" end
+  end
   if not price and Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
     local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
     if ok and validPrice(value) then price, provider = value, "Auctionator" end
@@ -60,10 +64,6 @@ function SPP.Price:GetAuctionPrice(itemId)
     local ok, value = pcall(Auctionator.Database.GetPrice, itemId)
     if ok and validPrice(value) then price, provider = value, "Auctionator" end
   end
-  if not price and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
-    local vanillaPrice = SPP.VanillaScanner:GetStoredPrice(itemId)
-    if validPrice(vanillaPrice) then price, provider = vanillaPrice, "Blizzard AH" end
-  end
 
   self.cache[itemId] = price or false
   self.cache[itemId .. "provider"] = provider
@@ -81,12 +81,12 @@ function SPP.Price:GetPlanAuctionAge(plan)
   local usesAuction, oldest = false, nil
   for itemId in pairs(plan and plan.shopping or {}) do
     local _, provider = self:GetUnitPrice(itemId)
-    if provider and (provider:find("Auctionator", 1, true) or provider == "Blizzard AH") then
+    if provider and (provider:find("Auctionator", 1, true) or provider == "Blizzard AH" or provider == "Cole AH Scan") then
       usesAuction = true
       local age
       if provider == "Auctionator (quantity)" then
         age = 0
-      elseif provider == "Blizzard AH" then
+      elseif provider == "Blizzard AH" or provider == "Cole AH Scan" then
         age = SPP.VanillaScanner and SPP.VanillaScanner:GetStoredPriceAgeDays(itemId) or 0
       else
         age = self:GetAuctionAge(itemId)
@@ -285,6 +285,10 @@ end
 
 function SPP.Price:GetProviderLabel()
   local providers = {}
+  local fullMeta = SPP.VanillaScanner and SPP.VanillaScanner.GetFullScanMeta and SPP.VanillaScanner:GetFullScanMeta()
+  if fullMeta and (fullMeta.itemCount or 0) > 0 then
+    table.insert(providers, string.format("Cole AH (%d items, %s)", fullMeta.itemCount, SPP.VanillaScanner:GetFullScanAgeText()))
+  end
   if Auctionator then table.insert(providers, "Auctionator") end
   if Atr_GetAuctionBuyout and not Auctionator then table.insert(providers, "Auctionator") end
   if TSM_API or TSMAPI then table.insert(providers, "TSM") end

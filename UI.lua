@@ -1053,8 +1053,27 @@ function SPP.UI:Create()
   self.browserTab:SetScript("OnClick", function() SPP.UI:SetMode("browser") end)
 
   self.provider = label(frame, "")
-  self.provider:SetPoint("TOPRIGHT", -180, -55)
+  self.provider:SetPoint("TOPRIGHT", -286, -55)
   self.provider:SetTextColor(0.55, 0.75, 1)
+  self.fullScanButton = button(frame, "Scan Full AH", 104, 24)
+  self.fullScanButton:SetPoint("TOPRIGHT", -176, -48)
+  self.fullScanButton:SetScript("OnClick", function()
+    local ok, message
+    if SPP.VanillaScanner and SPP.VanillaScanner:IsScanning() then
+      ok, message = SPP.VanillaScanner:Cancel("stopped by user")
+    else
+      ok, message = SPP.VanillaScanner:StartFullScan()
+    end
+    self.planError:SetTextColor(ok and 0.45 or 1, ok and 1 or 0.35, ok and 0.45 or 0.25)
+    self.planError:SetText(message or "")
+  end)
+  self.fullScanButton:SetScript("OnEnter", function(control)
+    GameTooltip:SetOwner(control, "ANCHOR_BOTTOM")
+    GameTooltip:SetText("Scan entire Auction House")
+    GameTooltip:AddLine("Updates prices for all recipes, craft pages, profit margins, and item tooltips without Auctionator.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  self.fullScanButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.refreshPricesButton = button(frame, "Refresh range prices", 154, 24)
   self.refreshPricesButton:SetPoint("TOPRIGHT", -18, -48)
   self.refreshPricesButton:SetScript("OnClick", function()
@@ -1687,6 +1706,44 @@ function SPP.UI:UpdatePriceFreshness()
       self.shoppingStatus:SetTextColor(1, 0.82, 0.2)
       self.shoppingStatus:SetText((message or "Auction prices are stale.") .. " Refresh prices to update the route.")
     end
+  end
+end
+
+function SPP.UI:OnFullScanProgress(itemCount, detailText)
+  if not self.frame then return end
+  if self.fullScanButton then self.fullScanButton:SetText(string.format("Stop (%d)", itemCount or 0)) end
+  local message = string.format("Full AH scan: %d items (%s)", itemCount or 0, detailText or "scanning...")
+  if self.planError then
+    self.planError:SetTextColor(0.55, 0.85, 1)
+    self.planError:SetText(message)
+  end
+  if self.shoppingStatus then
+    self.shoppingStatus:SetTextColor(0.55, 0.85, 1)
+    self.shoppingStatus:SetText(message)
+  end
+end
+
+function SPP.UI:OnFullScanComplete(itemCount, cancelledReason)
+  if not self.frame then return end
+  if self.fullScanButton then self.fullScanButton:SetText("Scan Full AH") end
+  if self.provider then self.provider:SetText(SPP.Price:GetProviderLabel()) end
+  if not cancelledReason and (itemCount or 0) > 0 then
+    if self.mode == "browser" then
+      self:UpdateBrowser()
+    else
+      self:BuildPlan()
+    end
+  end
+  local message = cancelledReason
+    and string.format("Full AH scan stopped (%s); saved %d items.", cancelledReason, itemCount or 0)
+    or string.format("Full AH scan complete: %d items priced.", itemCount or 0)
+  if self.planError then
+    self.planError:SetTextColor(0.45, 1, 0.45)
+    self.planError:SetText(message)
+  end
+  if self.shoppingStatus then
+    self.shoppingStatus:SetTextColor(0.45, 1, 0.45)
+    self.shoppingStatus:SetText(message)
   end
 end
 

@@ -147,6 +147,13 @@ local function slashCommand(message)
       SPP.UI:Refresh()
     end
     print("|cff75c94fCole:|r phase " .. info.phase .. " (" .. info.phaseBasis .. ")")
+  elseif command == "fullscan" then
+    local _, resultMessage = SPP.VanillaScanner:StartFullScan()
+    print("|cff75c94fCole:|r " .. (resultMessage or "Full AH scan started"))
+  elseif command == "tooltips" then
+    local nextState = not SPP.VanillaScanner:IsTooltipEnabled()
+    ColeProfessionPlannerDB.showTooltipPrices = nextState
+    print("|cff75c94fCole:|r AH item tooltip prices " .. (nextState and "enabled." or "disabled."))
   elseif command == "scan" then
     local action = rest:lower()
     if action == "stop" or action == "cancel" then
@@ -209,7 +216,9 @@ local function slashCommand(message)
     print("  /cole guide  - toggle docked profession mini-guide")
     print("  /cole who <recipe>  - show which recorded characters can craft a recipe")
     print("  /cole lf  - build copyable LF crafter message from Cole Craft List")
+    print("  /cole fullscan  - scan the entire Auction House (no Auctionator needed)")
     print("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)")
+    print("  /cole tooltips  - toggle Cole AH prices on item tooltips")
     print("  /cole list [search|clear]  - manage, search, or clear Cole Craft List")
     print("  /cole phase <1-6|auto>  - override or restore content phase")
     print("  /cole price <itemId> <12g34s56c>  - set manual unit price")
@@ -272,6 +281,7 @@ addon:SetScript("OnEvent", function(_, event, name)
     ColeProfessionPlannerDB.manualPrices = ColeProfessionPlannerDB.manualPrices or {}
     ColeProfessionPlannerDB.volumePrices = ColeProfessionPlannerDB.volumePrices or {}
     ColeProfessionPlannerDB.vanillaPrices = ColeProfessionPlannerDB.vanillaPrices or {}
+    ColeProfessionPlannerDB.fullScanPrices = ColeProfessionPlannerDB.fullScanPrices or {}
     ColeProfessionPlannerDB.savedPlans = ColeProfessionPlannerDB.savedPlans or {}
     ColeProfessionPlannerDB.characterRecipes = ColeProfessionPlannerDB.characterRecipes or {}
     ColeProfessionPlannerDB.vendorRecipeStock = ColeProfessionPlannerDB.vendorRecipeStock or {}
@@ -288,9 +298,15 @@ addon:SetScript("OnEvent", function(_, event, name)
     SlashCmdList.COLEPROFESSIONPLANNER = slashCommand
     if IsLoggedIn and IsLoggedIn() then
       SPP.Minimap:Create()
+      if SPP.VanillaScanner and SPP.VanillaScanner.InstallTooltipHooks then
+        SPP.VanillaScanner:InstallTooltipHooks()
+      end
     end
   elseif event == "PLAYER_LOGIN" then
     SPP.Minimap:Create()
+    if SPP.VanillaScanner and SPP.VanillaScanner.InstallTooltipHooks then
+      SPP.VanillaScanner:InstallTooltipHooks()
+    end
     SPP.CraftList:UpdateButtons()
     SPP.Client:RecordCharacterProfessions()
     if C_Timer and C_Timer.After then

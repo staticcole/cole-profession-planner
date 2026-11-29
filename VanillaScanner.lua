@@ -2,14 +2,26 @@ SPP.VanillaScanner = SPP.VanillaScanner or {}
 
 local VANILLA_PRICE_TTL_SECONDS = 24 * 60 * 60
 local ITEM_TIMEOUT_SECONDS = 4.0
+local BROWSE_TIMEOUT_SECONDS = 8.0
 local QUERY_RETRY_DELAY = 0.2
 local MAX_CLASSIC_PAGES = 10
+local CHUNK_LISTINGS_PER_FRAME = 1500
 
 local function currentTime()
   local serverTime = GetServerTime and GetServerTime() or nil
   if serverTime and serverTime > 0 then return serverTime end
   if time then return time() end
   return os and os.time and os.time() or 0
+end
+
+local function formatAge(seconds)
+  seconds = math.max(0, math.floor(seconds or 0))
+  if seconds < 60 then return "just now" end
+  local minutes = math.floor(seconds / 60)
+  if minutes < 60 then return minutes .. "m ago" end
+  local hours = math.floor(minutes / 60)
+  if hours < 24 then return hours .. "h ago" end
+  return math.floor(hours / 24) .. "d ago"
 end
 
 function SPP.VanillaScanner:GetApiMode()
@@ -29,21 +41,46 @@ function SPP.VanillaScanner:IsAuctionHouseOpen()
 end
 
 function SPP.VanillaScanner:IsScanning()
-  return self.active == true
+  return self.active == true or self.fullScanActive == true
+end
+
+function SPP.VanillaScanner:GetFullScanMeta()
+  return ColeProfessionPlannerDB and ColeProfessionPlannerDB.fullScanMeta or nil
+end
+
+function SPP.VanillaScanner:GetFullScanAgeText()
+  local meta = self:GetFullScanMeta()
+  if not meta or not meta.timestamp then return "never" end
+  return formatAge(currentTime() - meta.timestamp)
 end
 
 function SPP.VanillaScanner:GetStoredPrice(itemId)
-  local records = ColeProfessionPlannerDB and ColeProfessionPlannerDB.vanillaPrices
-  local record = records and records[itemId]
-  if not record or not record.timestamp then return nil end
-  if currentTime() - record.timestamp > VANILLA_PRICE_TTL_SECONDS then return nil end
-  if not record.price or record.price <= 0 then return nil, record end
-  return record.price, record
+  local now = currentTime()
+  local bestRecord, bestSource
+  local fullRecords = ColeProfessionPlannerDB and ColeProfessionPlannerDB.fullScanPrices
+  local fullRec = fullRecords and fullRecords[itemId]
+  if fullRec and fullRec.timestamp and (now - fullRec.timestamp) <= VANILLA_PRICE_TTL_SECONDS
+    and fullRec.price and fullRec.price > 0 then
+    bestRecord, bestSource = fullRec, "Cole AH Scan"
+  end
+
+  local itemRecords = ColeProfessionPlannerDB and ColeProfessionPlannerDB.vanillaPrices
+  local itemRec = itemRecords and itemRecords[itemId]
+  if itemRec and itemRec.timestamp and (now - itemRec.timestamp) <= VANILLA_PRICE_TTL_SECONDS
+    and itemRec.price and itemRec.price > 0 then
+    if not bestRecord or (itemRec.timestamp >= bestRecord.timestamp) then
+      bestRecord, bestSource = itemRec, "Cole AH Scan"
+    end
+  end
+
+  if bestRecord then
+    return bestRecord.price, bestRecord, bestSource
+  end
+  return nil
 end
 
 function SPP.VanillaScanner:GetStoredPriceAgeDays(itemId)
-  local records = ColeProfessionPlannerDB and ColeProfessionPlannerDB.vanillaPrices
-  local record = records and records[itemId]
+  local _, record = self:GetStoredPrice(itemId)
   if not record or not record.timestamp then return nil end
   return math.floor(math.max(0, currentTime() - record.timestamp) / 86400)
 end
@@ -59,12 +96,20 @@ function SPP.VanillaScanner:EnsureEventFrame()
   return frame
 end
 
-function SPP.VanillaScanner:RegisterEvents(mode)
+function SPP.VanillaScanner:RegisterEvents(mode, fullScanKind)
   local frame = self:EnsureEventFrame()
   if not frame or not frame.RegisterEvent then return end
   if frame.UnregisterAllEvents then frame:UnregisterAllEvents() end
   pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_CLOSED")
-  if mode == "modern" then
+  if fullScanKind == "browse" then
+    pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+    pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+  elseif fullScanKind == "replicate" then
+    pcall(frame.RegisterEvent, frame, "REPLICATE_ITEM_LIST_UPDATE")
+  elseif fullScanKind == "classic-getall" then
+    pcall(frame.RegisterEvent, frame, "AUCTION_ITEM_LIST_UPDATE")
+  elseif mode == "modern" then
     pcall(frame.RegisterEvent, frame, "COMMODITY_SEARCH_RESULTS_UPDATED")
     pcall(frame.RegisterEvent, frame, "ITEM_SEARCH_RESULTS_UPDATED")
     pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
@@ -74,8 +119,9 @@ function SPP.VanillaScanner:RegisterEvents(mode)
 end
 
 function SPP.VanillaScanner:UnregisterEvents()
-  if self.eventFrame and self.eventFrame.UnregisterAllEvents then
-    self.eventFrame:UnregisterAllEvents()
+  if self.eventFrame then
+    if self.eventFrame.UnregisterAllEvents then self.eventFrame:UnregisterAllEvents() end
+    if self.eventFrame.SetScript then self.eventFrame:SetScript("OnUpdate", nil) end
   end
 end
 
@@ -85,6 +131,291 @@ local function scheduleAfter(delay, callback)
   else
     callback()
   end
+end
+
+function SPP.VanillaScanner:NotifyFullScanProgress(itemCount, detailText)
+  if SPP.CraftList and SPP.CraftList.UpdateFullScanButton then
+    SPP.CraftList:UpdateFullScanButton(true, itemCount, detailText)
+  end
+  if SPP.UI and SPP.UI.OnFullScanProgress then
+    SPP.UI:OnFullScanProgress(itemCount, detailText)
+  end
+end
+
+function SPP.VanillaScanner:FinishFullScan(cancelledReason)
+  if not self.fullScanActive then return 0 end
+  self.fullScanActive = false
+  self.fullScanGeneration = (self.fullScanGeneration or 0) + 1
+  self:UnregisterEvents()
+
+  local collected = self.fullScanCollected or {}
+  local modeLabel = self.fullScanKind or "browse"
+  local listingCount = self.fullScanListings or 0
+  local now = currentTime()
+  local itemCount = 0
+
+  if ColeProfessionPlannerDB then
+    ColeProfessionPlannerDB.fullScanPrices = ColeProfessionPlannerDB.fullScanPrices or {}
+    -- Replace prices cleanly when full scan succeeded, or merge partial results on cancel
+    if not cancelledReason then
+      if wipe then
+        wipe(ColeProfessionPlannerDB.fullScanPrices)
+      else
+        ColeProfessionPlannerDB.fullScanPrices = {}
+      end
+    end
+    for itemId, entry in pairs(collected) do
+      if entry.price and entry.price > 0 then
+        ColeProfessionPlannerDB.fullScanPrices[itemId] = {
+          price = entry.price,
+          available = entry.available or 0,
+          timestamp = now
+        }
+        itemCount = itemCount + 1
+      end
+    end
+    if itemCount > 0 then
+      ColeProfessionPlannerDB.fullScanMeta = {
+        timestamp = now,
+        itemCount = itemCount,
+        listingCount = listingCount > 0 and listingCount or itemCount,
+        mode = modeLabel
+      }
+    end
+  end
+
+  self.fullScanCollected = nil
+  self.fullScanKind = nil
+  self.fullScanListings = 0
+  self.fullScanWaitingMore = false
+  self.fullScanBrowseCursor = 0
+
+  if SPP.Price and SPP.Price.ClearCache then SPP.Price:ClearCache() end
+  if SPP.CraftList and SPP.CraftList.UpdateFullScanButton then
+    SPP.CraftList:UpdateFullScanButton(false, itemCount)
+  end
+  if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+  if SPP.CraftList and SPP.CraftList.UpdateManager then SPP.CraftList:UpdateManager() end
+
+  if cancelledReason then
+    print(string.format("|cff75c94fCole:|r Full AH scan stopped (%s); saved %d items.", cancelledReason, itemCount))
+  else
+    print(string.format("|cff75c94fCole:|r Full AH scan complete — %d items priced (%s).", itemCount, modeLabel))
+  end
+
+  if SPP.UI and SPP.UI.OnFullScanComplete then
+    SPP.UI:OnFullScanComplete(itemCount, cancelledReason)
+  end
+  return itemCount
+end
+
+function SPP.VanillaScanner:RecordFullScanItem(itemId, unitPrice, quantity)
+  itemId = tonumber(itemId)
+  unitPrice = tonumber(unitPrice)
+  quantity = tonumber(quantity) or 0
+  if not itemId or not unitPrice or unitPrice <= 0 then return end
+  local collected = self.fullScanCollected
+  local existing = collected[itemId]
+  if not existing then
+    collected[itemId] = { price = unitPrice, available = quantity }
+    self.fullScanUniqueCount = (self.fullScanUniqueCount or 0) + 1
+  else
+    if unitPrice < existing.price then existing.price = unitPrice end
+    existing.available = (existing.available or 0) + quantity
+  end
+end
+
+function SPP.VanillaScanner:ProcessBrowseResults(addedResults)
+  if not self.fullScanActive or self.fullScanKind ~= "browse" then return end
+  local rows = addedResults
+  if not rows and C_AuctionHouse and C_AuctionHouse.GetBrowseResults then
+    rows = C_AuctionHouse.GetBrowseResults()
+    -- Reset cursor when reading full snapshot from GetBrowseResults
+    local startIdx = (self.fullScanBrowseCursor or 0) + 1
+    for index = startIdx, #(rows or {}) do
+      local row = rows[index]
+      local itemId = row and row.itemKey and row.itemKey.itemID
+      local minPrice = row and row.minPrice
+      local qty = row and row.totalQuantity or 1
+      if itemId and minPrice and minPrice > 0 then
+        self:RecordFullScanItem(itemId, minPrice, qty)
+        self.fullScanListings = (self.fullScanListings or 0) + 1
+      end
+    end
+    self.fullScanBrowseCursor = #(rows or {})
+  else
+    for _, row in ipairs(rows or {}) do
+      local itemId = row and row.itemKey and row.itemKey.itemID
+      local minPrice = row and row.minPrice
+      local qty = row and row.totalQuantity or 1
+      if itemId and minPrice and minPrice > 0 then
+        self:RecordFullScanItem(itemId, minPrice, qty)
+        self.fullScanListings = (self.fullScanListings or 0) + 1
+      end
+    end
+    self.fullScanBrowseCursor = (self.fullScanBrowseCursor or 0) + #(rows or {})
+  end
+
+  self:NotifyFullScanProgress(self.fullScanUniqueCount or 0, "scanning AH...")
+  local hasFull = C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults and C_AuctionHouse.HasFullBrowseResults()
+  if hasFull or not (C_AuctionHouse and C_AuctionHouse.RequestMoreBrowseResults) then
+    self:FinishFullScan(nil)
+    return
+  end
+
+  self.fullScanWaitingMore = true
+  self:RequestNextBrowsePage()
+end
+
+function SPP.VanillaScanner:RequestNextBrowsePage()
+  if not self.fullScanActive or self.fullScanKind ~= "browse" or not self.fullScanWaitingMore then return end
+  if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
+    return
+  end
+  self.fullScanWaitingMore = false
+  local generation = self.fullScanGeneration
+  local cursorBefore = self.fullScanBrowseCursor or 0
+  local ok = pcall(C_AuctionHouse.RequestMoreBrowseResults)
+  if not ok then
+    self:FinishFullScan(nil)
+    return
+  end
+  scheduleAfter(BROWSE_TIMEOUT_SECONDS, function()
+    if self.fullScanActive and self.fullScanGeneration == generation and (self.fullScanBrowseCursor or 0) == cursorBefore then
+      self:FinishFullScan(nil)
+    end
+  end)
+end
+
+function SPP.VanillaScanner:ProcessReplicateChunk()
+  if not self.fullScanActive or self.fullScanKind ~= "replicate" then return end
+  local total = C_AuctionHouse and C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0
+  if total <= 0 then
+    self:FinishFullScan(nil)
+    return
+  end
+  local index = self.fullScanChunkIndex or 0
+  local stopAt = math.min(total - 1, index + CHUNK_LISTINGS_PER_FRAME - 1)
+  for i = index, stopAt do
+    local _, _, count, _, _, _, _, _, _, buyoutPrice, _, _, _, _, itemId = C_AuctionHouse.GetReplicateItemInfo(i)
+    if itemId and buyoutPrice and buyoutPrice > 0 and count and count > 0 then
+      self:RecordFullScanItem(itemId, math.floor((buyoutPrice / count) + 0.5), count)
+      self.fullScanListings = (self.fullScanListings or 0) + 1
+    end
+  end
+  self.fullScanChunkIndex = stopAt + 1
+  self:NotifyFullScanProgress(self.fullScanUniqueCount or 0, string.format("%d/%d", self.fullScanChunkIndex, total))
+  if self.fullScanChunkIndex >= total then
+    self:FinishFullScan(nil)
+  end
+end
+
+function SPP.VanillaScanner:ProcessClassicGetAllChunk()
+  if not self.fullScanActive or self.fullScanKind ~= "classic-getall" then return end
+  local batchCount = GetNumAuctionItems and select(1, GetNumAuctionItems("list")) or 0
+  if batchCount <= 0 then
+    self:FinishFullScan(nil)
+    return
+  end
+  local index = self.fullScanChunkIndex or 1
+  local stopAt = math.min(batchCount, index + CHUNK_LISTINGS_PER_FRAME - 1)
+  for i = index, stopAt do
+    local _, _, count, _, _, _, _, _, _, buyoutPrice, _, _, _, _, _, _, itemId = GetAuctionItemInfo("list", i)
+    if not itemId and GetAuctionItemLink then
+      local link = GetAuctionItemLink("list", i)
+      itemId = link and tonumber(link:match("item:(%d+)")) or nil
+    end
+    if itemId and buyoutPrice and buyoutPrice > 0 and count and count > 0 then
+      self:RecordFullScanItem(itemId, math.floor((buyoutPrice / count) + 0.5), count)
+      self.fullScanListings = (self.fullScanListings or 0) + 1
+    end
+  end
+  self.fullScanChunkIndex = stopAt + 1
+  self:NotifyFullScanProgress(self.fullScanUniqueCount or 0, string.format("%d/%d", stopAt, batchCount))
+  if self.fullScanChunkIndex > batchCount then
+    self:FinishFullScan(nil)
+  end
+end
+
+function SPP.VanillaScanner:StartFullScan()
+  if not self:IsAuctionHouseOpen() then
+    return false, "Open the Auction House before starting a full scan"
+  end
+  if self:IsScanning() then
+    return false, "An AH scan is already running (/cole scan stop to cancel)"
+  end
+
+  self.fullScanCollected = {}
+  self.fullScanUniqueCount = 0
+  self.fullScanListings = 0
+  self.fullScanBrowseCursor = 0
+  self.fullScanWaitingMore = false
+  self.fullScanGeneration = (self.fullScanGeneration or 0) + 1
+
+  -- 1. Modern Blizzard AH (WoW Forever 1.60.1 & Retail): fast BrowseQuery (no 15m cooldown)
+  if C_AuctionHouse and C_AuctionHouse.SendBrowseQuery and C_AuctionHouse.GetBrowseResults then
+    self.fullScanActive = true
+    self.fullScanKind = "browse"
+    self:RegisterEvents("modern", "browse")
+    self:NotifyFullScanProgress(0, "starting...")
+    local generation = self.fullScanGeneration
+    local ok, err = pcall(C_AuctionHouse.SendBrowseQuery, {
+      searchString = "",
+      sorts = {},
+      filters = {},
+      itemClassFilters = {}
+    })
+    if not ok then
+      self.fullScanActive = false
+      self:UnregisterEvents()
+      return false, "Full AH browse failed: " .. tostring(err)
+    end
+    scheduleAfter(BROWSE_TIMEOUT_SECONDS, function()
+      if self.fullScanActive and self.fullScanGeneration == generation and (self.fullScanBrowseCursor or 0) == 0 then
+        self:FinishFullScan("timed out waiting for AH results")
+      end
+    end)
+    return true, "Full AH scan started via Blizzard AH..."
+  end
+
+  -- 2. Modern fallback: ReplicateItems (15-min cooldown)
+  if C_AuctionHouse and C_AuctionHouse.ReplicateItems and C_AuctionHouse.GetNumReplicateItems then
+    self.fullScanActive = true
+    self.fullScanKind = "replicate"
+    self.fullScanChunkIndex = 0
+    self:RegisterEvents("modern", "replicate")
+    self:NotifyFullScanProgress(0, "downloading AH...")
+    local ok, err = pcall(C_AuctionHouse.ReplicateItems)
+    if not ok then
+      self.fullScanActive = false
+      self:UnregisterEvents()
+      return false, "Full AH replicate failed: " .. tostring(err)
+    end
+    return true, "Full AH replicate scan started..."
+  end
+
+  -- 3. Classic AH (TBC 2.5.6): QueryAuctionItems getAll
+  if QueryAuctionItems and GetNumAuctionItems and GetAuctionItemInfo then
+    local _, canGetAll = true, true
+    if CanSendAuctionQuery then _, canGetAll = CanSendAuctionQuery() end
+    if not canGetAll then
+      return false, "Full AH scan is on Blizzard's 15-minute cooldown. Use Refresh range prices instead."
+    end
+    self.fullScanActive = true
+    self.fullScanKind = "classic-getall"
+    self.fullScanChunkIndex = 1
+    self:RegisterEvents("classic", "classic-getall")
+    self:NotifyFullScanProgress(0, "downloading AH...")
+    local ok, err = pcall(QueryAuctionItems, "", nil, nil, 0, nil, nil, true, false, nil)
+    if not ok then
+      self.fullScanActive = false
+      self:UnregisterEvents()
+      return false, "Classic full AH scan failed: " .. tostring(err)
+    end
+    return true, "Full Classic AH scan started..."
+  end
+
+  return false, "Blizzard Auction House API is unavailable"
 end
 
 function SPP.VanillaScanner:CommitCollected()
@@ -119,6 +450,7 @@ function SPP.VanillaScanner:CommitCollected()
   end
 
   if SPP.Price and SPP.Price.ClearCache then SPP.Price:ClearCache() end
+  if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
   return captured
 end
 
@@ -158,6 +490,10 @@ function SPP.VanillaScanner:Finish(cancelledReason)
 end
 
 function SPP.VanillaScanner:Cancel(reason)
+  if self.fullScanActive then
+    self:FinishFullScan(reason or "cancelled")
+    return true, "Full AH scan stopped"
+  end
   if not self.active then return false, "No Blizzard AH scan is currently running" end
   self:Finish(reason or "cancelled")
   return true, "Blizzard AH scan stopped"
@@ -321,18 +657,45 @@ end
 
 function SPP.VanillaScanner:HandleEvent(event, arg1)
   if event == "AUCTION_HOUSE_CLOSED" then
+    if self.fullScanActive then self:FinishFullScan("Auction House closed") end
     if self.active then self:Finish("Auction House closed") end
+  elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+    self:ProcessBrowseResults(nil)
+  elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+    self:ProcessBrowseResults(arg1)
+  elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
+    if self.fullScanActive and self.fullScanKind == "replicate" then
+      if self.eventFrame and self.eventFrame.SetScript then
+        self.eventFrame:SetScript("OnUpdate", function()
+          self:ProcessReplicateChunk()
+        end)
+      else
+        while self.fullScanActive do self:ProcessReplicateChunk() end
+      end
+    end
+  elseif event == "AUCTION_ITEM_LIST_UPDATE" then
+    if self.fullScanActive and self.fullScanKind == "classic-getall" then
+      if self.eventFrame and self.eventFrame.SetScript then
+        self.eventFrame:SetScript("OnUpdate", function()
+          self:ProcessClassicGetAllChunk()
+        end)
+      else
+        while self.fullScanActive do self:ProcessClassicGetAllChunk() end
+      end
+    else
+      self:HandleClassicListUpdate()
+    end
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
     self:HandleModernCommodityResults(arg1)
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     self:HandleModernItemResults(arg1)
   elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
-    if self.active and self.waitingForThrottle then
+    if self.fullScanActive and self.fullScanKind == "browse" and self.fullScanWaitingMore then
+      self:RequestNextBrowsePage()
+    elseif self.active and self.waitingForThrottle then
       self.waitingForThrottle = false
       self:SendCurrentQuery()
     end
-  elseif event == "AUCTION_ITEM_LIST_UPDATE" then
-    self:HandleClassicListUpdate()
   end
 end
 
@@ -340,7 +703,7 @@ function SPP.VanillaScanner:Start(plan)
   local apiMode = self:GetApiMode()
   if not apiMode then return false, "Blizzard Auction House API is unavailable" end
   if not self:IsAuctionHouseOpen() then return false, "Open the Auction House before starting the scan" end
-  if self.active then return false, "A Blizzard AH scan is already in progress (/cole scan stop to cancel)" end
+  if self:IsScanning() then return false, "A Blizzard AH scan is already in progress (/cole scan stop to cancel)" end
 
   local rows, unresolved = SPP.Auctionator:GetShoppingRows(plan, true)
   if #unresolved > 0 then
@@ -371,4 +734,51 @@ function SPP.VanillaScanner:Start(plan)
   self:AdvanceQueue()
   return true, string.format("Scanning %d item%s via Blizzard AH (%s)...",
     #rows, #rows == 1 and "" or "s", apiMode == "modern" and "C_AuctionHouse" or "Classic AH")
+end
+
+-- Item tooltip price integration (Mastercraft-style live AH price on every item tooltip)
+function SPP.VanillaScanner:IsTooltipEnabled()
+  if not ColeProfessionPlannerDB then return true end
+  return ColeProfessionPlannerDB.showTooltipPrices ~= false
+end
+
+function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId)
+  if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
+  local price, record, source = self:GetStoredPrice(itemId)
+  local vendorPrice = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
+  if not price and not vendorPrice then return end
+
+  if price then
+    local age = record and record.timestamp and formatAge(currentTime() - record.timestamp) or ""
+    local avail = record and record.available and record.available > 0 and (" (" .. record.available .. " on AH)") or ""
+    tooltip:AddDoubleLine(
+      "|cff75c94fCole AH|r" .. (age ~= "" and (" |cff999999(" .. age .. ")|r") or ""),
+      SPP:FormatMoney(price) .. avail,
+      1, 1, 1, 1, 0.82, 0
+    )
+  elseif vendorPrice and vendorPrice > 0 then
+    tooltip:AddDoubleLine("|cff75c94fCole Vendor|r", SPP:FormatMoney(vendorPrice), 1, 1, 1, 0.45, 1, 0.45)
+  end
+end
+
+function SPP.VanillaScanner:InstallTooltipHooks()
+  if self.tooltipsInstalled then return end
+  self.tooltipsInstalled = true
+  if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+    pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item, function(tooltip, data)
+      local itemId = data and data.id
+      if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId) end
+    end)
+  elseif GameTooltip and GameTooltip.HookScript then
+    local function hookClassicTooltip(tip)
+      if not tip or not tip.HookScript then return end
+      pcall(tip.HookScript, tip, "OnTooltipSetItem", function(tooltip)
+        local _, link = tooltip.GetItem and tooltip:GetItem() or nil
+        local itemId = link and tonumber(link:match("item:(%d+)")) or nil
+        if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId) end
+      end)
+    end
+    hookClassicTooltip(GameTooltip)
+    hookClassicTooltip(ItemRefTooltip)
+  end
 end
