@@ -2,7 +2,7 @@ COLE PROFESSION PLANNER
 =======================
 
 Cole Profession Planner is a profession leveling route calculator for the
-official World of Warcraft: Burning Crusade Classic Anniversary client 2.5.6.
+official World of Warcraft: Forever client 1.60.1 (build 1.60.1.71139).
 
 FEATURES
 --------
@@ -23,7 +23,7 @@ INSTALLATION
 
 Place the ColeProfessionPlanner folder in:
 
-World of Warcraft/_anniversary_/Interface/AddOns/
+World of Warcraft/_forever_/Interface/AddOns/
 
 Open the planner with /cole, /cpp, or its minimap button.
 

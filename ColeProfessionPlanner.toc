@@ -1,9 +1,9 @@
-## Interface: 20506
+## Interface: 16001
 ## Title: Cole Profession Planner
-## Notes: Profession recipe browser and bag/auction-aware leveling planner for TBC Anniversary.
+## Notes: Profession recipe browser and bag/auction-aware leveling planner for WoW Forever.
 ## Author: Sol
-## Version: 0.9.26-tbc
-## X-Flavor: TBC Anniversary
+## Version: 0.9.26-forever
+## X-Flavor: WoW Forever
 ## IconTexture: Interface\AddOns\ColeProfessionPlanner\Media\ColeIcon.tga
 ## SavedVariables: ColeProfessionPlannerDB, SolProfessionPlannerDB
 ## OptionalDeps: Auctionator, TradeSkillMaster, TradeSkillMaster_AppHelper, Auc-Advanced, TomTom, Baganator, Syndicator, Bagnon, BagBrother
@@ -18,7 +18,6 @@ Data\cooking.lua
 Data\enchanting.lua
 Data\engineering.lua
 Data\first-aid.lua
-Data\jewelcrafting.lua
 Data\leatherworking.lua
 Data\mining.lua
 Data\tailoring.lua
