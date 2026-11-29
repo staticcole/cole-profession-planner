@@ -285,6 +285,71 @@ function SPP.CraftList:GetPlan()
   }
 end
 
+function SPP.CraftList:GetEstimatedCost()
+  local plan = self:GetPlan()
+  local total, missing = 0, 0
+  for itemId, quantity in pairs(plan.shopping or {}) do
+    local price = SPP.Price and SPP.Price.GetUnitPrice and SPP.Price:GetUnitPrice(itemId)
+    if price then
+      total = total + price * quantity
+    else
+      missing = missing + 1
+    end
+  end
+  return total, missing
+end
+
+function SPP.CraftList:BuildLFMessage()
+  local recipes = self:GetRecipes()
+  if #recipes == 0 then return nil, LIST_NAME .. " is empty" end
+  local parts = {}
+  for _, recipe in ipairs(recipes) do
+    local crafts = math.max(1, math.floor(tonumber(recipe.crafts) or 1))
+    local suffix = crafts > 1 and (" x" .. crafts) or ""
+    table.insert(parts, "[" .. (recipe.name or "Recipe") .. "]" .. suffix)
+  end
+  return "LF crafter: " .. table.concat(parts, ", ") .. " — have mats, tipping!"
+end
+
+function SPP.CraftList:ShowCopyDialog(text)
+  if not self.copyFrame then
+    local dialog = CreateFrame("Frame", "ColeProfessionPlannerCopyFrame", UIParent,
+      BackdropTemplateMixin and "BackdropTemplate" or nil)
+    dialog:SetSize(480, 120)
+    dialog:SetPoint("CENTER")
+    dialog:SetFrameStrata("FULLSCREEN_DIALOG")
+    dialog:SetFrameLevel(140)
+    dialog:SetClampedToScreen(true)
+    dialog:EnableMouse(true)
+    dialog:SetBackdrop({
+      bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+      edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 20,
+      insets = { left = 6, right = 6, top = 6, bottom = 6 }
+    })
+    dialog:SetBackdropColor(0.025, 0.03, 0.025, 1)
+    dialog.title = managerLabel(dialog, "Press Ctrl+C to copy for Trade / LFG chat", "GameFontNormal")
+    dialog.title:SetPoint("TOPLEFT", 16, -16)
+    local close = CreateFrame("Button", nil, dialog, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", -4, -4)
+    local box = CreateFrame("EditBox", nil, dialog, "InputBoxTemplate")
+    box:SetSize(440, 26)
+    box:SetPoint("CENTER", 0, -6)
+    box:SetAutoFocus(true)
+    box:SetScript("OnEscapePressed", function() dialog:Hide() end)
+    box:SetScript("OnEnterPressed", function() dialog:Hide() end)
+    dialog.box = box
+    dialog:Hide()
+    self.copyFrame = dialog
+    if UISpecialFrames then table.insert(UISpecialFrames, "ColeProfessionPlannerCopyFrame") end
+  end
+  self.copyFrame.box:SetText(text or "")
+  self.copyFrame:Show()
+  if self.copyFrame.Raise then self.copyFrame:Raise() end
+  if self.copyFrame.box.HighlightText then self.copyFrame.box:HighlightText() end
+  if self.copyFrame.box.SetFocus then self.copyFrame.box:SetFocus() end
+  return self.copyFrame
+end
+
 function SPP.CraftList:OpenAtAuctionHouse()
   local itemCount = self:GetStats()
   if itemCount == 0 then return false, LIST_NAME .. " is empty" end
@@ -475,27 +540,38 @@ function SPP.CraftList:CreateManager()
     table.insert(frame.rows, row)
   end
 
-  frame.add = managerButton(frame, "Add selected recipe", 154)
+  frame.add = managerButton(frame, "Add selected", 112)
   frame.add:SetPoint("BOTTOMLEFT", 20, 18)
   frame.add:SetScript("OnClick", function()
     local ok, message = SPP.CraftList:AddSelected(SPP.CraftList.activeProfessionMode or "trade")
     frame.status:SetText(message or (ok and "Recipe added" or "Select a recipe in the profession window"))
   end)
-  frame.clear = managerButton(frame, "Clear all", 90)
-  frame.clear:SetPoint("LEFT", frame.add, "RIGHT", 8, 0)
+  frame.lf = managerButton(frame, "LF Craft", 76)
+  frame.lf:SetPoint("LEFT", frame.add, "RIGHT", 6, 0)
+  frame.lf:SetScript("OnClick", function()
+    local text, err = SPP.CraftList:BuildLFMessage()
+    if not text then
+      frame.status:SetText(err or "Add recipes first")
+      return
+    end
+    SPP.CraftList:ShowCopyDialog(text)
+    frame.status:SetText("Ready to copy for Trade / LFG")
+  end)
+  frame.clear = managerButton(frame, "Clear", 64)
+  frame.clear:SetPoint("LEFT", frame.lf, "RIGHT", 6, 0)
   frame.clear:SetScript("OnClick", function()
     local _, message = SPP.CraftList:Clear()
     frame.status:SetText(message)
   end)
-  frame.search = managerButton(frame, "Search in Auctionator", 170)
+  frame.search = managerButton(frame, "Search at AH", 122)
   frame.search:SetPoint("BOTTOMRIGHT", -20, 18)
   frame.search:SetScript("OnClick", function()
     local _, message = SPP.CraftList:OpenAtAuctionHouse()
     frame.status:SetText(message or "")
   end)
   frame.status = managerLabel(frame, "", "GameFontHighlightSmall")
-  frame.status:SetPoint("BOTTOMLEFT", frame.clear, "RIGHT", 10, 6)
-  frame.status:SetPoint("BOTTOMRIGHT", frame.search, "LEFT", -10, 6)
+  frame.status:SetPoint("BOTTOMLEFT", frame.clear, "RIGHT", 8, 6)
+  frame.status:SetPoint("BOTTOMRIGHT", frame.search, "LEFT", -8, 6)
   frame.status:SetJustifyH("CENTER")
 
   frame:EnableMouseWheel(true)
@@ -534,10 +610,15 @@ function SPP.CraftList:UpdateManager()
   end
   local recipeCount, craftCount = self:GetRecipeStats()
   local materialCount, unitCount = self:GetStats()
-  frame.summary:SetText(string.format("%d recipes | %d crafts | %d materials (%d units)%s",
-    recipeCount, craftCount, materialCount, unitCount,
-    maxOffset > 0 and string.format(" | rows %d-%d of %d", self.managerOffset + 1,
+  local estCost, missingPrices = self:GetEstimatedCost()
+  local costSuffix = estCost > 0
+    and (" | Est: " .. SPP:FormatMoney(estCost) .. (missingPrices > 0 and "+" or ""))
+    or ""
+  frame.summary:SetText(string.format("%d recipes | %d crafts | %d mats (%d)%s%s",
+    recipeCount, craftCount, materialCount, unitCount, costSuffix,
+    maxOffset > 0 and string.format(" | %d-%d/%d", self.managerOffset + 1,
       math.min(#entries, self.managerOffset + #frame.rows), #entries) or ""))
+  setEnabled(frame.lf, recipeCount > 0)
   setEnabled(frame.clear, materialCount > 0 or #entries > 0)
   setEnabled(frame.search, materialCount > 0)
   setEnabled(frame.add, self:GetSelected(self.activeProfessionMode or "trade") ~= nil)
