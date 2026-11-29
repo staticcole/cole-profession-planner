@@ -667,17 +667,21 @@ function SPP.CraftList:PositionProfessionButton(parent, mode)
   local plannerButton = SPP.professionButtons and SPP.professionButtons[parent]
   if plannerButton then
     control:SetPoint("RIGHT", plannerButton, "LEFT", -4, 0)
+    if plannerButton.GetFrameLevel then
+      control:SetFrameLevel(plannerButton:GetFrameLevel())
+    end
   else
     local closeButton
     if mode == "craft" then closeButton = CraftFrameCloseButton
     else closeButton = TradeSkillFrameCloseButton or parent.CloseButton end
     if closeButton then
       control:SetPoint("RIGHT", closeButton, "LEFT", -34, 0)
+      if closeButton.GetFrameLevel then control:SetFrameLevel(closeButton:GetFrameLevel() + 1) end
     else
       control:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -72, -10)
+      control:SetFrameLevel(parent:GetFrameLevel() + 20)
     end
   end
-  control:SetFrameLevel(parent:GetFrameLevel() + 20)
 end
 
 function SPP.CraftList:AttachProfessionButton(parent, mode)

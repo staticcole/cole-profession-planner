@@ -283,30 +283,22 @@ function SPP.Companion:Update()
     return false
   end
 
+  local plan = self:GetPlanForProfession(profession)
+  if not plan then
+    if self.frame then self.frame:Hide() end
+    return false
+  end
+
   local frame = self:CreateFrame(self.activeParent)
   frame:SetParent(self.activeParent)
   frame:ClearAllPoints()
-  frame:SetPoint("TOPLEFT", self.activeParent, "TOPRIGHT", 4, -12)
+  local xOffset = self.activeParent == ProfessionsFrame and 46 or 4
+  frame:SetPoint("TOPLEFT", self.activeParent, "TOPRIGHT", xOffset, -12)
   if frame.SetFrameLevel and self.activeParent.GetFrameLevel then
     frame:SetFrameLevel(self.activeParent:GetFrameLevel() + 10)
   end
 
   frame.title:SetText(string.format("Cole Guide - %s (%d/%d)", displayName or profession, rank or 0, maxRank or 0))
-  local plan = self:GetPlanForProfession(profession)
-  if not plan then
-    frame.activeRecipe = nil
-    frame.progress:SetText("No saved leveling route for this profession")
-    frame.icon:SetTexture(UNKNOWN_ICON)
-    frame.recipeName:SetText("Open Planner to calculate a route")
-    frame.stepMeta:SetText("")
-    frame.actionNote:SetTextColor(0.8, 0.8, 0.8)
-    frame.actionNote:SetText("Saved routes appear here automatically.")
-    for _, row in ipairs(frame.reagentRows) do row:Hide() end
-    frame.nextStep:SetText("")
-    frame.selectButton:SetEnabled(false)
-    frame:Show()
-    return true
-  end
 
   local bagCounts = SPP.Inventory:GetBagCounts()
   local step, stepIndex, nextStep, completed = self:GetActiveStep(plan, rank, bagCounts)
