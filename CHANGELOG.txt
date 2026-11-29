@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.31-tbc
+----------
+
+- Added Mastercraft-style Full Auction House scanning directly via Blizzard AH APIs (fast C_AuctionHouse.SendBrowseQuery pagination on WoW Forever with no 15-minute cooldown, ReplicateItems fallback, and Classic getAll chunked scanning on TBC).
+- Added a one-click Scan Full AH button directly on the Auction House title bar and in the Planner toolbar, plus /cole fullscan.
+- Surfaced Cole AH Scan prices across the entire addon (Craft Overlay costs & profits, Planner routes, Shopping List, Recipe Library, Craft List) with top priority after live 30-minute volume scans.
+- Added live Cole AH price and available quantity lines to item tooltips across bags, chat links, and profession windows, with /cole tooltips to toggle.
+
 0.9.30-tbc
 ----------
 

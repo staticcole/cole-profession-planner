@@ -717,15 +717,32 @@ function SPP.CraftList:AttachProfessionButton(parent, mode)
   self:UpdateButtons()
 end
 
+function SPP.CraftList:UpdateFullScanButton(scanning, count, detailText)
+  local btn = self.auctionFullScanButton
+  if not btn then return end
+  if scanning then
+    btn:SetText(string.format("Stop (%d)", count or 0))
+  else
+    btn:SetText("Scan Full AH")
+  end
+end
+
 function SPP.CraftList:AttachAuctionButton()
-  local parent = AuctionFrame or AuctionHouseFrame
+  local parent = AuctionHouseFrame or AuctionFrame
   if not parent then return false end
   if not self.auctionButton then
+    local closeButton = parent.CloseButton or AuctionFrameCloseButton
+    local baseLevel = (closeButton and closeButton.GetFrameLevel and closeButton:GetFrameLevel() + 1)
+      or (parent.GetFrameLevel and parent:GetFrameLevel() + 30) or 30
     local control = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    control:SetSize(118, 24)
+    control:SetSize(112, 22)
     control:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    control:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -34, -8)
-    control:SetFrameLevel(parent:GetFrameLevel() + 30)
+    if closeButton then
+      control:SetPoint("RIGHT", closeButton, "LEFT", -6, 0)
+    else
+      control:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -34, -8)
+    end
+    control:SetFrameLevel(baseLevel)
     control:SetScript("OnClick", function(_, mouseButton)
       if handleClearClick(mouseButton) then return end
       if mouseButton ~= "LeftButton" then return end
@@ -735,13 +752,46 @@ function SPP.CraftList:AttachAuctionButton()
     control:SetScript("OnEnter", function(button) addQueueTooltip(button, LIST_NAME, true) end)
     control:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.auctionButton = control
+
     local manage = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    manage:SetSize(78, 24)
+    manage:SetSize(82, 22)
     manage:SetPoint("RIGHT", control, "LEFT", -4, 0)
-    manage:SetFrameLevel(parent:GetFrameLevel() + 30)
+    manage:SetFrameLevel(baseLevel)
     manage:SetText("Manage")
     manage:SetScript("OnClick", function() SPP.CraftList:OpenManager() end)
     self.auctionManageButton = manage
+
+    local fullScan = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    fullScan:SetSize(98, 22)
+    fullScan:SetPoint("RIGHT", manage, "LEFT", -4, 0)
+    fullScan:SetFrameLevel(baseLevel)
+    fullScan:SetText("Scan Full AH")
+    fullScan:SetScript("OnClick", function()
+      if SPP.VanillaScanner:IsScanning() then
+        local _, msg = SPP.VanillaScanner:Cancel("stopped by user")
+        print("|cff75c94fCole:|r " .. msg)
+      else
+        local _, msg = SPP.VanillaScanner:StartFullScan()
+        if msg then print("|cff75c94fCole:|r " .. msg) end
+      end
+    end)
+    fullScan:SetScript("OnEnter", function(btn)
+      GameTooltip:SetOwner(btn, "ANCHOR_BOTTOM")
+      GameTooltip:SetText("Cole Full AH Scan", 1, 1, 1)
+      GameTooltip:AddLine("Scans every item listed on the Auction House and updates craft costs, profit margins, routes, and item tooltips.", 0.9, 0.9, 0.9, true)
+      local meta = SPP.VanillaScanner and SPP.VanillaScanner:GetFullScanMeta()
+      if meta and meta.itemCount then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine("Last scan", SPP.VanillaScanner:GetFullScanAgeText(), 0.7, 0.8, 1, 0.45, 1, 0.45)
+        GameTooltip:AddDoubleLine("Items priced", tostring(meta.itemCount), 0.7, 0.8, 1, 1, 0.82, 0)
+      else
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("No full AH scan recorded yet. Click to scan now!", 1, 0.82, 0.2, true)
+      end
+      GameTooltip:Show()
+    end)
+    fullScan:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.auctionFullScanButton = fullScan
   end
   self:UpdateButtons()
   return true
