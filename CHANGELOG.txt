@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.42-tbc
+----------
+
+- Added full Russian localization across the Planner window, Recipe Library, craft-page overlay, Leveling Guide, Craft List, Auction House bar, item & recipe tooltips, and chat messages.
+- Added a quick EN / RU toggle button in the Planner header (plus /cole lang <auto|en|ru>) so you can switch languages instantly without reloading, even on an English game client.
+- Automatically uses Russian on ruRU game clients, including localized profession detection and Russian addon notes.
+
 0.9.41-tbc
 ----------
 

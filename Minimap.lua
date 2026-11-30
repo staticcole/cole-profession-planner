@@ -30,19 +30,23 @@ local function setHidden(hidden)
   ColeProfessionPlannerDB.hideMinimap = settings.hide
 end
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function handleClick(mouseButton)
   if mouseButton == "RightButton" then
     SPP.Minimap:Hide()
-    print("|cff75c94fCole:|r minimap icon hidden. Use /cole minimap to restore it.")
+    print("|cff75c94fCole:|r " .. T("minimap icon hidden. Use /cole minimap to restore it."))
   else
     SPP.UI:Toggle()
   end
 end
 
 local function addTooltip(tooltip)
-  tooltip:AddLine("Cole Profession Planner")
-  tooltip:AddLine("Left click: open planner", 1, 1, 1)
-  tooltip:AddLine("Right click: hide icon", 1, 1, 1)
+  tooltip:AddLine(T("Cole Profession Planner"))
+  tooltip:AddLine(T("Left click: open planner"), 1, 1, 1)
+  tooltip:AddLine(T("Right click: hide icon"), 1, 1, 1)
 end
 
 function SPP.Minimap:GetPosition(position, width, height, shape)

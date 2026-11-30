@@ -1,5 +1,9 @@
 SPP.VanillaScanner = SPP.VanillaScanner or {}
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local VANILLA_PRICE_TTL_SECONDS = 24 * 60 * 60
 local ITEM_TIMEOUT_SECONDS = 4.0
 local BROWSE_TIMEOUT_SECONDS = 8.0
@@ -16,12 +20,12 @@ end
 
 local function formatAge(seconds)
   seconds = math.max(0, math.floor(seconds or 0))
-  if seconds < 60 then return "just now" end
+  if seconds < 60 then return T("just now") end
   local minutes = math.floor(seconds / 60)
-  if minutes < 60 then return minutes .. "m ago" end
+  if minutes < 60 then return T("%dm ago", minutes) end
   local hours = math.floor(minutes / 60)
-  if hours < 24 then return hours .. "h ago" end
-  return math.floor(hours / 24) .. "d ago"
+  if hours < 24 then return T("%dh ago", hours) end
+  return T("%dd ago", math.floor(hours / 24))
 end
 
 function SPP.VanillaScanner:GetApiMode()
@@ -50,7 +54,7 @@ end
 
 function SPP.VanillaScanner:GetFullScanAgeText()
   local meta = self:GetFullScanMeta()
-  if not meta or not meta.timestamp then return "never" end
+  if not meta or not meta.timestamp then return T("never") end
   return formatAge(currentTime() - meta.timestamp)
 end
 
@@ -198,9 +202,9 @@ function SPP.VanillaScanner:FinishFullScan(cancelledReason)
   if SPP.CraftList and SPP.CraftList.UpdateManager then SPP.CraftList:UpdateManager() end
 
   if cancelledReason then
-    print(string.format("|cff75c94fCole:|r Full AH scan stopped (%s); saved %d items.", cancelledReason, itemCount))
+    print("|cff75c94fCole:|r " .. T("Full AH scan stopped (%s); saved %d items.", cancelledReason, itemCount))
   else
-    print(string.format("|cff75c94fCole:|r Full AH scan complete — %d items priced (%s).", itemCount, modeLabel))
+    print("|cff75c94fCole:|r " .. T("Full AH scan complete — %d items priced (%s).", itemCount, modeLabel))
   end
 
   if SPP.UI and SPP.UI.OnFullScanComplete then
@@ -256,7 +260,7 @@ function SPP.VanillaScanner:ProcessBrowseResults(addedResults)
     self.fullScanBrowseCursor = (self.fullScanBrowseCursor or 0) + #(rows or {})
   end
 
-  self:NotifyFullScanProgress(self.fullScanUniqueCount or 0, "scanning AH...")
+  self:NotifyFullScanProgress(self.fullScanUniqueCount or 0, T("scanning AH..."))
   local hasFull = C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults and C_AuctionHouse.HasFullBrowseResults()
   if hasFull or not (C_AuctionHouse and C_AuctionHouse.RequestMoreBrowseResults) then
     self:FinishFullScan(nil)
@@ -339,10 +343,10 @@ end
 
 function SPP.VanillaScanner:StartFullScan()
   if not self:IsAuctionHouseOpen() then
-    return false, "Open the Auction House before starting a full scan"
+    return false, T("Open the Auction House before starting a full scan")
   end
   if self:IsScanning() then
-    return false, "An AH scan is already running (/cole scan stop to cancel)"
+    return false, T("An AH scan is already running (/cole scan stop to cancel)")
   end
 
   self.fullScanCollected = {}
@@ -357,7 +361,7 @@ function SPP.VanillaScanner:StartFullScan()
     self.fullScanActive = true
     self.fullScanKind = "browse"
     self:RegisterEvents("modern", "browse")
-    self:NotifyFullScanProgress(0, "starting...")
+    self:NotifyFullScanProgress(0, T("starting..."))
     local generation = self.fullScanGeneration
     local ok, err = pcall(C_AuctionHouse.SendBrowseQuery, {
       searchString = "",
@@ -368,14 +372,14 @@ function SPP.VanillaScanner:StartFullScan()
     if not ok then
       self.fullScanActive = false
       self:UnregisterEvents()
-      return false, "Full AH browse failed: " .. tostring(err)
+      return false, T("Full AH browse failed: %s", tostring(err))
     end
     scheduleAfter(BROWSE_TIMEOUT_SECONDS, function()
       if self.fullScanActive and self.fullScanGeneration == generation and (self.fullScanBrowseCursor or 0) == 0 then
-        self:FinishFullScan("timed out waiting for AH results")
+        self:FinishFullScan(T("timed out waiting for AH results"))
       end
     end)
-    return true, "Full AH scan started via Blizzard AH..."
+    return true, T("Full AH scan started via Blizzard AH...")
   end
 
   -- 2. Modern fallback: ReplicateItems (15-min cooldown)
@@ -384,14 +388,14 @@ function SPP.VanillaScanner:StartFullScan()
     self.fullScanKind = "replicate"
     self.fullScanChunkIndex = 0
     self:RegisterEvents("modern", "replicate")
-    self:NotifyFullScanProgress(0, "downloading AH...")
+    self:NotifyFullScanProgress(0, T("downloading AH..."))
     local ok, err = pcall(C_AuctionHouse.ReplicateItems)
     if not ok then
       self.fullScanActive = false
       self:UnregisterEvents()
-      return false, "Full AH replicate failed: " .. tostring(err)
+      return false, T("Full AH replicate failed: %s", tostring(err))
     end
-    return true, "Full AH replicate scan started..."
+    return true, T("Full AH replicate scan started...")
   end
 
   -- 3. Classic AH (TBC 2.5.6): QueryAuctionItems getAll
@@ -399,23 +403,23 @@ function SPP.VanillaScanner:StartFullScan()
     local _, canGetAll = true, true
     if CanSendAuctionQuery then _, canGetAll = CanSendAuctionQuery() end
     if not canGetAll then
-      return false, "Full AH scan is on Blizzard's 15-minute cooldown. Use Refresh range prices instead."
+      return false, T("Full AH scan is on Blizzard's 15-minute cooldown. Use Refresh range prices instead.")
     end
     self.fullScanActive = true
     self.fullScanKind = "classic-getall"
     self.fullScanChunkIndex = 1
     self:RegisterEvents("classic", "classic-getall")
-    self:NotifyFullScanProgress(0, "downloading AH...")
+    self:NotifyFullScanProgress(0, T("downloading AH..."))
     local ok, err = pcall(QueryAuctionItems, "", nil, nil, 0, nil, nil, true, false, nil)
     if not ok then
       self.fullScanActive = false
       self:UnregisterEvents()
-      return false, "Classic full AH scan failed: " .. tostring(err)
+      return false, T("Classic full AH scan failed: %s", tostring(err))
     end
-    return true, "Full Classic AH scan started..."
+    return true, T("Full Classic AH scan started...")
   end
 
-  return false, "Blizzard Auction House API is unavailable"
+  return false, T("Blizzard Auction House API is unavailable")
 end
 
 function SPP.VanillaScanner:CommitCollected()
@@ -475,12 +479,12 @@ function SPP.VanillaScanner:Finish(cancelledReason)
   self.waitingForResults = false
 
   if cancelledReason then
-    print(string.format("|cff75c94fCole:|r Blizzard AH scan stopped (%s); saved %d of %d items.",
+    print("|cff75c94fCole:|r " .. T("Blizzard AH scan stopped (%s); saved %d of %d items.",
       cancelledReason, captured, scannedCount))
   elseif isCraftShopping then
-    print(string.format("|cff75c94fCole:|r Blizzard AH scan captured %d craft list items.", captured))
+    print("|cff75c94fCole:|r " .. T("Blizzard AH scan captured %d craft list items.", captured))
   else
-    print(string.format("|cff75c94fCole:|r Blizzard AH scan captured %d items; recalculating the route.", captured))
+    print("|cff75c94fCole:|r " .. T("Blizzard AH scan captured %d items; recalculating the route.", captured))
   end
 
   if SPP.UI and SPP.UI.OnAuctionPricesUpdated then
@@ -491,12 +495,12 @@ end
 
 function SPP.VanillaScanner:Cancel(reason)
   if self.fullScanActive then
-    self:FinishFullScan(reason or "cancelled")
-    return true, "Full AH scan stopped"
+    self:FinishFullScan(reason or T("cancelled"))
+    return true, T("Full AH scan stopped")
   end
-  if not self.active then return false, "No Blizzard AH scan is currently running" end
-  self:Finish(reason or "cancelled")
-  return true, "Blizzard AH scan stopped"
+  if not self.active then return false, T("No Blizzard AH scan is currently running") end
+  self:Finish(reason or T("cancelled"))
+  return true, T("Blizzard AH scan stopped")
 end
 
 function SPP.VanillaScanner:NotifyProgress()
@@ -657,8 +661,8 @@ end
 
 function SPP.VanillaScanner:HandleEvent(event, arg1)
   if event == "AUCTION_HOUSE_CLOSED" then
-    if self.fullScanActive then self:FinishFullScan("Auction House closed") end
-    if self.active then self:Finish("Auction House closed") end
+    if self.fullScanActive then self:FinishFullScan(T("Auction House closed")) end
+    if self.active then self:Finish(T("Auction House closed")) end
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
     self:ProcessBrowseResults(nil)
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
@@ -701,22 +705,22 @@ end
 
 function SPP.VanillaScanner:Start(plan)
   local apiMode = self:GetApiMode()
-  if not apiMode then return false, "Blizzard Auction House API is unavailable" end
-  if not self:IsAuctionHouseOpen() then return false, "Open the Auction House before starting the scan" end
-  if self:IsScanning() then return false, "A Blizzard AH scan is already in progress (/cole scan stop to cancel)" end
+  if not apiMode then return false, T("Blizzard Auction House API is unavailable") end
+  if not self:IsAuctionHouseOpen() then return false, T("Open the Auction House before starting the scan") end
+  if self:IsScanning() then return false, T("A Blizzard AH scan is already in progress (/cole scan stop to cancel)") end
 
   local rows, unresolved = SPP.Auctionator:GetShoppingRows(plan, true)
   if apiMode == "modern" and #unresolved > 0 then
     -- Modern C_AuctionHouse queries by numeric itemId and does not require cached item names.
     for _, itemId in ipairs(unresolved) do
       local qty = plan and plan.shopping and plan.shopping[itemId] or 1
-      table.insert(rows, { itemId = itemId, name = "Item " .. tostring(itemId), quantity = math.ceil(qty) })
+      table.insert(rows, { itemId = itemId, name = T("Item %s", tostring(itemId)), quantity = math.ceil(qty) })
     end
   elseif #unresolved > 0 and #rows == 0 then
-    return false, "Missing item names for IDs: " .. table.concat(unresolved, ", ")
+    return false, T("Missing item names for IDs: %s", table.concat(unresolved, ", "))
   end
   if #rows == 0 then
-    return false, "All required materials are sold by vendors; no auction scan is needed."
+    return false, T("All required materials are sold by vendors; no auction scan is needed.")
   end
 
   self.apiMode = apiMode
@@ -738,8 +742,8 @@ function SPP.VanillaScanner:Start(plan)
 
   self:RegisterEvents(apiMode)
   self:AdvanceQueue()
-  return true, string.format("Scanning %d item%s via Blizzard AH (%s)...",
-    #rows, #rows == 1 and "" or "s", apiMode == "modern" and "C_AuctionHouse" or "Classic AH")
+  local fmt = #rows == 1 and "Scanning %d item via Blizzard AH (%s)..." or "Scanning %d items via Blizzard AH (%s)..."
+  return true, T(fmt, #rows, apiMode == "modern" and "C_AuctionHouse" or "Classic AH")
 end
 
 -- Batch one-click multi-item search using Blizzard's C_AuctionHouse.SearchForItemKeys
@@ -751,10 +755,10 @@ end
 
 function SPP.VanillaScanner:SearchItemKeys(itemIds, label)
   if not self:IsAuctionHouseOpen() then
-    return false, "Open the Auction House first"
+    return false, T("Open the Auction House first")
   end
   if not self:HasBatchItemKeySearch() then
-    return false, "Batch item search requires the modern Blizzard Auction House"
+    return false, T("Batch item search requires the modern Blizzard Auction House")
   end
   local seen, keys = {}, {}
   for _, rawId in ipairs(itemIds or {}) do
@@ -766,7 +770,7 @@ function SPP.VanillaScanner:SearchItemKeys(itemIds, label)
     end
   end
   if #keys == 0 then
-    return false, "All required materials are sold by vendors; no auction search is needed."
+    return false, T("All required materials are sold by vendors; no auction search is needed.")
   end
   if AuctionHouseFrame and AuctionHouseFrame.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
     pcall(AuctionHouseFrame.SetDisplayMode, AuctionHouseFrame, AuctionHouseFrameDisplayMode.Buy)
@@ -777,10 +781,10 @@ function SPP.VanillaScanner:SearchItemKeys(itemIds, label)
   end
   local ok, err = pcall(C_AuctionHouse.SearchForItemKeys, keys, sorts)
   if not ok then
-    return false, "Auction House batch search failed: " .. tostring(err)
+    return false, T("Auction House batch search failed: %s", tostring(err))
   end
-  return true, string.format("Showing %d material%s at the Auction House%s.",
-    #keys, #keys == 1 and "" or "s", label and (" for " .. label) or "")
+  local fmt = #keys == 1 and "Showing %d material at the Auction House%s." or "Showing %d materials at the Auction House%s."
+  return true, T(fmt, #keys, label and T(" for %s", label) or "")
 end
 
 function SPP.VanillaScanner:GetRecipeAuctionReagentIds(recipe, selected)
@@ -802,13 +806,13 @@ function SPP.VanillaScanner:GetRecipeAuctionReagentIds(recipe, selected)
 end
 
 function SPP.VanillaScanner:SearchRecipeReagents(recipe, selected)
-  local name = (recipe and recipe[SPP.R.NAME]) or (selected and selected.name) or "recipe"
+  local name = (recipe and SPP.Data:GetRecipeName(recipe)) or (selected and selected.name) or T("recipe")
   local itemIds = self:GetRecipeAuctionReagentIds(recipe, selected)
   if #itemIds == 0 then
-    return false, "All reagents for " .. name .. " are sold by vendors."
+    return false, T("All reagents for %s are sold by vendors.", name)
   end
   if not self:IsAuctionHouseOpen() then
-    return false, "Open the Auction House to search reagents for " .. name .. "."
+    return false, T("Open the Auction House to search reagents for %s.", name)
   end
   if self:HasBatchItemKeySearch() then
     return self:SearchItemKeys(itemIds, name)
@@ -1047,17 +1051,17 @@ function SPP.VanillaScanner:AppendRecipePricing(tooltip, recipe)
     local cost0, hasVendorReagent = SPP.Price.GetRecipeCostWithDiscount
       and SPP.Price:GetRecipeCostWithDiscount(recipe, priceOpts, 0) or nil, false
     local costLabel = (hasVendorReagent and activePct > 0)
-      and string.format("Craft Cost (-%d%%)", activePct) or "Craft Cost"
+      and T("Craft Cost (-%d%%)", activePct) or T("Craft Cost")
     tooltip:AddDoubleLine(costLabel, formatTooltipCoins(craftCost), 1, 0.82, 0, 1, 1, 1)
     if hasVendorReagent and cost0 then
-      addDiscountVariantsLine(tooltip, "Craft Cost", activePct, function(pct)
+      addDiscountVariantsLine(tooltip, T("Craft Cost"), activePct, function(pct)
         local c = SPP.Price:GetRecipeCostWithDiscount(recipe, priceOpts, pct)
         return c
       end)
     end
   end
   if profitDetails and profitDetails.grossRevenue then
-    tooltip:AddDoubleLine("Auction Value", formatTooltipCoins(profitDetails.grossRevenue), 1, 0.82, 0, 1, 1, 1)
+    tooltip:AddDoubleLine(T("Auction Value"), formatTooltipCoins(profitDetails.grossRevenue), 1, 0.82, 0, 1, 1, 1)
   end
   if profit then
     local sign = profit >= 0 and "+" or "-"
@@ -1065,7 +1069,7 @@ function SPP.VanillaScanner:AppendRecipePricing(tooltip, recipe)
       and string.format(" (%s%.0f%%)", profit >= 0 and "+" or "", profitDetails.margin * 100) or ""
     local r, g, b = profit >= 0 and 0.1 or 1, profit >= 0 and 1 or 0.25, profit >= 0 and 0.1 or 0.25
     tooltip:AddDoubleLine(
-      "Craft Profit",
+      T("Craft Profit"),
       sign .. formatTooltipCoins(math.abs(profit)) .. marginText,
       1, 0.82, 0, r, g, b
     )
@@ -1096,26 +1100,26 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId)
 
   if isStdVendor and vendorBase and vendorBase > 0 then
     local activePrice, activePct = SPP.Data:GetDiscountedVendorPrice(itemId)
-    local leftLabel = activePct > 0 and string.format("Vendor (-%d%%)", activePct) or "Vendor"
+    local leftLabel = activePct > 0 and T("Vendor (-%d%%)", activePct) or T("Vendor")
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(activePrice), 1, 0.82, 0, 1, 1, 1)
-    addDiscountVariantsLine(tooltip, "Vendor", activePct, function(pct)
+    addDiscountVariantsLine(tooltip, T("Vendor"), activePct, function(pct)
       return SPP.Data:ApplyVendorDiscount(vendorBase, pct)
     end)
   elseif price then
     local age = record and record.timestamp and formatAge(currentTime() - record.timestamp) or ""
-    local leftLabel = age ~= "" and ("Auction (" .. age .. ")") or "Auction"
+    local leftLabel = age ~= "" and T("Auction (%s)", age) or T("Auction")
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(price), 1, 0.82, 0, 1, 1, 1)
   elseif vendorBase and vendorBase > 0 then
     local activePrice, activePct = SPP.Data:GetDiscountedVendorPrice(itemId)
-    local leftLabel = activePct > 0 and string.format("Vendor (-%d%%)", activePct) or "Vendor"
+    local leftLabel = activePct > 0 and T("Vendor (-%d%%)", activePct) or T("Vendor")
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(activePrice), 1, 0.82, 0, 1, 1, 1)
-    addDiscountVariantsLine(tooltip, "Vendor", activePct, function(pct)
+    addDiscountVariantsLine(tooltip, T("Vendor"), activePct, function(pct)
       return SPP.Data:ApplyVendorDiscount(vendorBase, pct)
     end)
   end
 
   if sellPrice and sellPrice > 0 then
-    tooltip:AddDoubleLine("Vendor Sell", formatTooltipCoins(sellPrice), 1, 0.82, 0, 1, 1, 1)
+    tooltip:AddDoubleLine(T("Vendor Sell"), formatTooltipCoins(sellPrice), 1, 0.82, 0, 1, 1, 1)
   end
 
   if recipe then

@@ -305,11 +305,22 @@ function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, vis
   return shopping
 end
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
+function SPP.Price:FormatProviderName(provider)
+  if not provider then return nil end
+  local pct = provider:match("^Vendor %(%-(%d+)%%%)$")
+  if pct then return T("Vendor (-%d%%)", tonumber(pct)) end
+  return T(provider)
+end
+
 function SPP.Price:GetProviderLabel()
   local providers = {}
   local fullMeta = SPP.VanillaScanner and SPP.VanillaScanner.GetFullScanMeta and SPP.VanillaScanner:GetFullScanMeta()
   if fullMeta and (fullMeta.itemCount or 0) > 0 then
-    table.insert(providers, string.format("Cole AH (%d items, %s)", fullMeta.itemCount, SPP.VanillaScanner:GetFullScanAgeText()))
+    table.insert(providers, T("Cole AH (%d items, %s)", fullMeta.itemCount, SPP.VanillaScanner:GetFullScanAgeText()))
   end
   if Auctionator then table.insert(providers, "Auctionator") end
   if Atr_GetAuctionBuyout and not Auctionator then table.insert(providers, "Auctionator") end
@@ -317,9 +328,9 @@ function SPP.Price:GetProviderLabel()
   if AucAdvanced then table.insert(providers, "Auctioneer") end
   if #providers == 0 then
     if SPP.VanillaScanner and SPP.VanillaScanner.GetApiMode and SPP.VanillaScanner:GetApiMode() then
-      return "Blizzard AH (built-in)"
+      return T("Blizzard AH (built-in)")
     end
-    return "Manual / vendor prices"
+    return T("Manual / vendor prices")
   end
   return table.concat(providers, ", ")
 end
@@ -330,9 +341,9 @@ function SPP.Price:GetProviderDiagnostics(itemId)
     if ok and validPrice(value) then
       table.insert(result, name .. ": " .. SPP:FormatMoney(value))
     elseif ok then
-      table.insert(result, name .. ": no price data")
+      table.insert(result, T("%s: no price data", name))
     else
-      table.insert(result, name .. ": error - " .. tostring(value or detail))
+      table.insert(result, T("%s: error - %s", name, tostring(value or detail)))
     end
   end
 
@@ -345,18 +356,18 @@ function SPP.Price:GetProviderDiagnostics(itemId)
     local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
     addResult("Auctionator", ok, value)
   else
-    table.insert(result, "Auctionator: API unavailable")
+    table.insert(result, T("Auctionator: API unavailable"))
   end
 
   if TSM_API and TSM_API.GetCustomPriceValue then
     local ok, value, detail = pcall(TSM_API.GetCustomPriceValue, "dbmarket", "i:" .. itemId)
     addResult("TSM dbmarket", ok, value, detail)
   else
-    table.insert(result, "TSM dbmarket: API unavailable")
+    table.insert(result, T("TSM dbmarket: API unavailable"))
   end
 
   local appHelperLoaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("TradeSkillMaster_AppHelper")
     or IsAddOnLoaded and IsAddOnLoaded("TradeSkillMaster_AppHelper")
-  table.insert(result, "TSM AppHelper: " .. (appHelperLoaded and "loaded" or "not loaded"))
+  table.insert(result, T(appHelperLoaded and "TSM AppHelper: loaded" or "TSM AppHelper: not loaded"))
   return result
 end

@@ -13,6 +13,13 @@ local FALLBACK_NAMES = {
   tailoring = "Tailoring"
 }
 
+local RU_PROFESSION_NAMES = {
+  alchemy = "Алхимия", blacksmithing = "Кузнечное дело", cooking = "Кулинария",
+  enchanting = "Наложение чар", engineering = "Инженерное дело", ["first-aid"] = "Первая помощь",
+  jewelcrafting = "Ювелирное дело", leatherworking = "Кожевничество", mining = "Горное дело",
+  tailoring = "Портняжное дело"
+}
+
 local ANNIVERSARY_INTERFACE_PHASES = {
   [20505] = 1,
   [20506] = 2
@@ -107,6 +114,7 @@ function SPP.Client:GetProfessions()
   if not next(result) and GetNumSkillLines and GetSkillLineInfo then
     local byName = {}
     for key, name in pairs(FALLBACK_NAMES) do byName[name:lower()] = key end
+    for key, name in pairs(RU_PROFESSION_NAMES) do byName[name:lower()] = key end
     for index = 1, GetNumSkillLines() do
       local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(index)
       local key = name and byName[name:lower()]
@@ -232,10 +240,20 @@ function SPP.Client:GetProfessionKeyByNameOrId(nameOrId)
   for key, fallback in pairs(FALLBACK_NAMES) do
     if fallback:lower() == lowered then return key end
   end
+  for key, ruName in pairs(RU_PROFESSION_NAMES) do
+    if ruName:lower() == lowered then return key end
+  end
   for key, details in pairs(self:GetProfessions()) do
     if details.name and details.name:lower() == lowered then return key end
   end
   return nil
+end
+
+function SPP.Client:GetProfessionDisplayName(key, clientName)
+  if SPP.Locale and SPP.Locale.IsRussian and SPP.Locale:IsRussian() then
+    return RU_PROFESSION_NAMES[key] or clientName or FALLBACK_NAMES[key] or key:gsub("^%l", string.upper)
+  end
+  return clientName or FALLBACK_NAMES[key] or key:gsub("^%l", string.upper)
 end
 
 function SPP.Client:GetProfessionChoices()
@@ -243,8 +261,9 @@ function SPP.Client:GetProfessionChoices()
   local choices = {}
   for _, key in ipairs(SPP.Data:GetProfessionNames()) do
     local profession = known[key]
-    local label = profession and string.format("%s  (%d/%d)", profession.name, profession.rank, profession.maxRank)
-      or (FALLBACK_NAMES[key] or key:gsub("^%l", string.upper))
+    local displayName = self:GetProfessionDisplayName(key, profession and profession.name)
+    local label = profession and string.format("%s  (%d/%d)", displayName, profession.rank, profession.maxRank)
+      or displayName
     table.insert(choices, { value = key, label = label, known = profession ~= nil, rank = profession and profession.rank or 0 })
   end
   table.sort(choices, function(a, b)

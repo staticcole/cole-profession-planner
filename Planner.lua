@@ -1,5 +1,9 @@
 SPP.Planner = SPP.Planner or {}
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local BLOCK_SKILL_POINTS = 5
 local SWITCH_SAVINGS_THRESHOLD = 0.12
 local FAST_SWITCH_THRESHOLD = 0.05
@@ -392,9 +396,9 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   options = options or {}
   local routeMode = options.routeMode == "fast" and "fast" or "economy"
   local recipes = SPP.Data.professions[profession]
-  if not recipes then return nil, "Unknown profession" end
+  if not recipes then return nil, T("Unknown profession") end
   local maxSkill = (options.maxExpansion or 2) == 1 and 300 or 375
-  if startSkill < 1 or targetSkill > maxSkill or startSkill >= targetSkill then return nil, "Invalid skill range" end
+  if startSkill < 1 or targetSkill > maxSkill or startSkill >= targetSkill then return nil, T("Invalid skill range") end
 
   SPP.Price:ClearCache()
   local refreshShopping = self:BuildRefreshShopping(profession, startSkill, targetSkill, options)
@@ -432,11 +436,11 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       if not allowed then
         local missingRecipeItem = mandatoryRecipe[SPP.R.RECIPE_ITEM]
         local hint = acquisitionKind == "vendor-optional"
-          and " (enable Vendor trips or Skip missing reqs)"
+          and T(" (enable Vendor trips or Skip missing reqs)")
           or acquisitionKind == "vendor-unconfirmed"
-          and " (verify vendor stock, scan AH, or enable Skip missing reqs)"
-          or " (scan AH or enable Skip missing reqs)"
-        return nil, "Required progression recipe is unavailable: " .. mandatoryRecipe[SPP.R.NAME] .. hint,
+          and T(" (verify vendor stock, scan AH, or enable Skip missing reqs)")
+          or T(" (scan AH or enable Skip missing reqs)")
+        return nil, T("Required progression recipe is unavailable: %s%s", SPP.Data:GetRecipeName(mandatoryRecipe), hint),
           missingRecipeItem and buildPriceScan(
             profession, startSkill, targetSkill, options, refreshShopping, { [missingRecipeItem] = true }
           ) or nil
@@ -445,7 +449,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         mandatoryRecipe, 1, craftedStock, inventoryStock, options
       )
       if not reagentCost then
-        return nil, "Missing price for required progression material: " .. SPP.Data:GetItemName(missingItem),
+        return nil, T("Missing price for required progression material: %s", SPP.Data:GetItemName(missingItem)),
           buildPriceScan(profession, startSkill, targetSkill, options, refreshShopping, { [missingItem] = true })
       end
       completedMandatorySpells[mandatoryRecipe[SPP.R.SPELL]] = true
@@ -548,8 +552,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       local priceScan = buildPriceScan(
         profession, startSkill, targetSkill, options, refreshShopping, missingItems
       )
-      local message = #missing > 0 and ("Missing prices at skill " .. skill .. ": " .. table.concat(missing, ", "))
-        or ("No usable recipe at skill " .. skill)
+      local message = #missing > 0 and T("Missing prices at skill %d: %s", skill, table.concat(missing, ", "))
+        or T("No usable recipe at skill %d", skill)
       return nil, message, priceScan
     end
 
@@ -652,10 +656,10 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     skippedMissingPriceCount = skippedMissingPriceCount,
     calculatedAt = currentTime(),
     selection = (routeMode == "fast"
-      and string.format("Fast: up to %d-point blocks, %d%% faster to switch", BLOCK_SKILL_POINTS, math.floor(FAST_SWITCH_THRESHOLD * 100 + 0.5))
-      or string.format("Economy: up to %d-point blocks, %d%% minimum savings to switch", BLOCK_SKILL_POINTS, math.floor(SWITCH_SAVINGS_THRESHOLD * 100 + 0.5)))
-      .. (options.includeVendorRecipes and " | vendor trips allowed" or " | no vendor travel")
-      .. (#skippedProgressionRecipes > 0 and " | missing requirements skipped" or "")
+      and T("Fast: up to %d-point blocks, %d%% faster to switch", BLOCK_SKILL_POINTS, math.floor(FAST_SWITCH_THRESHOLD * 100 + 0.5))
+      or T("Economy: up to %d-point blocks, %d%% minimum savings to switch", BLOCK_SKILL_POINTS, math.floor(SWITCH_SAVINGS_THRESHOLD * 100 + 0.5)))
+      .. (options.includeVendorRecipes and T(" | vendor trips allowed") or T(" | no vendor travel"))
+      .. (#skippedProgressionRecipes > 0 and T(" | missing requirements skipped") or "")
   }
 end
 

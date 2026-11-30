@@ -2,6 +2,10 @@ SPP.Auctionator = SPP.Auctionator or {}
 local CALLER = "ColeProfessionPlanner"
 local VOLUME_TTL_SECONDS = 30 * 60
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function currentTime()
   local serverTime = GetServerTime and GetServerTime() or nil
   if serverTime and serverTime > 0 then return serverTime end
@@ -136,9 +140,9 @@ function SPP.Auctionator:ReceiveEvent(eventName, results)
   local count = self:CaptureVolumePrices(results, activePlan)
   local isCraftShopping = activePlan and activePlan.craftShopping == true
   if isCraftShopping then
-    print(string.format("|cff75c94fCole:|r captured quantity pricing for %d craft list items.", count))
+    print("|cff75c94fCole:|r " .. T("captured quantity pricing for %d craft list items.", count))
   else
-    print(string.format("|cff75c94fCole:|r captured quantity pricing for %d auction items; recalculating the route.", count))
+    print("|cff75c94fCole:|r " .. T("captured quantity pricing for %d auction items; recalculating the route.", count))
   end
   if SPP.UI and SPP.UI.OnAuctionPricesUpdated then SPP.UI:OnAuctionPricesUpdated(count, isCraftShopping) end
 end
@@ -221,14 +225,14 @@ end
 
 function SPP.Auctionator:RefreshPrices(plan)
   local refreshPlan = self:GetRefreshPlan(plan)
-  if not next(refreshPlan.shopping) then return false, "No candidate materials to refresh" end
+  if not next(refreshPlan.shopping) then return false, T("No candidate materials to refresh") end
   local count = #self:GetShoppingRows(refreshPlan, true)
   if count == 0 then
-    return true, "All candidate materials in this range are sold by vendors; no auction scan is needed."
+    return true, T("All candidate materials in this range are sold by vendors; no auction scan is needed.")
   end
   local ok, message = self:Search(refreshPlan)
-  local capText = refreshPlan.refreshQuantityCap and string.format("; alternative quantities capped at %d", refreshPlan.refreshQuantityCap) or ""
-  return ok, ok and string.format(
+  local capText = refreshPlan.refreshQuantityCap and T("; alternative quantities capped at %d", refreshPlan.refreshQuantityCap) or ""
+  return ok, ok and T(
     "Refreshing %d materials for skill %d-%d%s",
     count, refreshPlan.fromSkill, refreshPlan.toSkill, capText
   ) or message
@@ -236,9 +240,9 @@ end
 
 function SPP.Auctionator:SearchRecipeOpportunities(plan)
   local opportunityPlan = self:GetRecipeOpportunityPlan(plan)
-  if not next(opportunityPlan.shopping) then return false, "No cheaper unknown recipes were found" end
+  if not next(opportunityPlan.shopping) then return false, T("No cheaper unknown recipes were found") end
   local ok, message = self:Search(opportunityPlan)
-  return ok, ok and "Searching Auctionator for potentially cheaper recipes" or message
+  return ok, ok and T("Searching Auctionator for potentially cheaper recipes") or message
 end
 
 function SPP.Auctionator:GetSearchStrings(plan, advanced)
@@ -259,14 +263,14 @@ end
 function SPP.Auctionator:CreateList(plan, listName)
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
   if not api or not api.CreateShoppingList then
-    return false, "Auctionator is not installed; use Search at Auction House to scan via the Blizzard AH."
+    return false, T("Auctionator is not installed; use Search at Auction House to scan via the Blizzard AH.")
   end
   local terms = self:GetSearchStrings(plan, true)
-  if #terms == 0 then return false, "The route has nothing left to buy" end
+  if #terms == 0 then return false, T("The route has nothing left to buy") end
   local suffix = plan.priceDiscovery and "price scan" or "materials"
   local name = listName or string.format("Cole: %s %s %d-%d", plan.profession, suffix, plan.fromSkill, plan.toSkill)
   local ok, message = pcall(api.CreateShoppingList, CALLER, name, terms)
-  return ok, ok and ("Created Auctionator list: " .. name) or tostring(message)
+  return ok, ok and T("Created Auctionator list: %s", name) or tostring(message)
 end
 
 function SPP.Auctionator:HasAuctionatorSearch()
@@ -277,10 +281,10 @@ end
 function SPP.Auctionator:Search(plan)
   local rows, unresolved = self:GetShoppingRows(plan, true)
   if #unresolved > 0 then
-    return false, "Missing item names for IDs: " .. table.concat(unresolved, ", ")
+    return false, T("Missing item names for IDs: %s", table.concat(unresolved, ", "))
   end
-  if #rows == 0 then return false, "All required materials are sold by vendors; no auction search is needed." end
-  if not self:IsAuctionHouseOpen() then return false, "Open the Auction House before starting the search" end
+  if #rows == 0 then return false, T("All required materials are sold by vendors; no auction search is needed.") end
+  if not self:IsAuctionHouseOpen() then return false, T("Open the Auction House before starting the search") end
 
   local useVanilla = (plan and plan.preferVanillaScanner) or not self:HasAuctionatorSearch()
   if useVanilla then
@@ -294,7 +298,7 @@ function SPP.Auctionator:Search(plan)
     if SPP.VanillaScanner and SPP.VanillaScanner.GetApiMode and SPP.VanillaScanner:GetApiMode() then
       return SPP.VanillaScanner:Start(plan)
     end
-    return false, "Auctionator is not installed and Blizzard AH API is unavailable"
+    return false, T("Auctionator is not installed and Blizzard AH API is unavailable")
   end
 
   local api = Auctionator.API.v1
@@ -313,9 +317,9 @@ function SPP.Auctionator:Search(plan)
   elseif api.MultiSearchExact then
     ok, message = pcall(api.MultiSearchExact, CALLER, self:GetSearchStrings(plan, false))
   else
-    return false, "Auctionator search API is unavailable"
+    return false, T("Auctionator search API is unavailable")
   end
   if not ok then self.collecting, self.activePlan = false, nil return false, tostring(message) end
-  if plan.priceDiscovery then return true, "Price scan started. When it finishes, click Calculate again." end
-  return true, "Material search started in Auctionator"
+  if plan.priceDiscovery then return true, T("Price scan started. When it finishes, click Calculate again.") end
+  return true, T("Material search started in Auctionator")
 end

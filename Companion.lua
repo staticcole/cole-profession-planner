@@ -2,6 +2,10 @@ SPP.Companion = SPP.Companion or {}
 
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function label(parent, text, template)
   local font = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
   font:SetText(text or "")
@@ -117,13 +121,13 @@ function SPP.Companion:EstimateRemainingCrafts(step, currentSkill)
 end
 
 function SPP.Companion:SelectRecipeInWindow(recipe, mode)
-  if not recipe then return false, "No active route recipe" end
+  if not recipe then return false, T("No active route recipe") end
   local targetSpell = recipe[SPP.R.SPELL]
-  local targetName = recipe[SPP.R.NAME]
+  local targetName = SPP.Data:GetRecipeName(recipe)
 
   if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe and ProfessionsFrame and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() then
     local ok = pcall(C_TradeSkillUI.OpenRecipe, targetSpell)
-    if ok then return true, "Selected " .. targetName end
+    if ok then return true, T("Selected %s", targetName) end
   end
 
   if mode == "craft" and GetNumCrafts and GetCraftInfo and SelectCraft then
@@ -131,10 +135,10 @@ function SPP.Companion:SelectRecipeInWindow(recipe, mode)
       local name, _, craftType = GetCraftInfo(index)
       if name and craftType ~= "header" then
         local spellId = spellIdFromLink(GetCraftRecipeLink and GetCraftRecipeLink(index))
-        if spellId == targetSpell or name == targetName then
+        if spellId == targetSpell or name == targetName or name == recipe[SPP.R.NAME] then
           SelectCraft(index)
           if CraftFrame_SetSelection then pcall(CraftFrame_SetSelection, index) end
-          return true, "Selected " .. targetName
+          return true, T("Selected %s", targetName)
         end
       end
     end
@@ -143,15 +147,15 @@ function SPP.Companion:SelectRecipeInWindow(recipe, mode)
       local name, skillType = GetTradeSkillInfo(index)
       if name and skillType ~= "header" then
         local spellId = spellIdFromLink(GetTradeSkillRecipeLink and GetTradeSkillRecipeLink(index))
-        if spellId == targetSpell or name == targetName then
+        if spellId == targetSpell or name == targetName or name == recipe[SPP.R.NAME] then
           SelectTradeSkill(index)
           if TradeSkillFrame_SetSelection then pcall(TradeSkillFrame_SetSelection, index) end
-          return true, "Selected " .. targetName
+          return true, T("Selected %s", targetName)
         end
       end
     end
   end
-  return false, targetName .. " is not learned or filtered out in the profession window"
+  return false, T("%s is not learned or filtered out in the profession window", targetName)
 end
 
 function SPP.Companion:CreateFrame(parent)
@@ -191,7 +195,7 @@ function SPP.Companion:CreateFrame(parent)
   headerLine:SetTexture("Interface\\Buttons\\WHITE8X8")
   headerLine:SetVertexColor(0.50, 0.42, 0.24, 0.85)
 
-  frame.title = label(frame, "Leveling Guide", "GameFontNormal")
+  frame.title = label(frame, T("Leveling Guide"), "GameFontNormal")
   frame.title:SetPoint("TOPLEFT", 14, -15)
   frame.title:SetPoint("TOPRIGHT", -34, -15)
   frame.title:SetJustifyH("LEFT")
@@ -201,7 +205,7 @@ function SPP.Companion:CreateFrame(parent)
   close:SetPoint("TOPRIGHT", -3, -4)
   close:SetScript("OnClick", function()
     SPP.Companion:SetEnabled(false)
-    print("|cff75c94fCole:|r docked guide hidden. Use /cole guide to restore it.")
+    print("|cff75c94fCole:|r " .. T("docked guide hidden. Use /cole guide to restore it."))
   end)
 
   frame.progress = label(frame, "", "GameFontDisableSmall")
@@ -276,7 +280,7 @@ function SPP.Companion:CreateFrame(parent)
   frame.nextStep:SetJustifyH("LEFT")
   constrainLine(frame.nextStep, 26, 2, true)
 
-  frame.selectButton = button(frame, "Select recipe", 116, 22)
+  frame.selectButton = button(frame, T("Select recipe"), 118, 22)
   frame.selectButton:SetPoint("BOTTOMLEFT", 14, 14)
   frame.selectButton:SetScript("OnClick", function()
     if frame.selectMode == "sources" and frame.activeRecipe then
@@ -291,7 +295,7 @@ function SPP.Companion:CreateFrame(parent)
     if not ok and message then print("|cff75c94fCole:|r " .. message) end
   end)
 
-  frame.plannerButton = button(frame, "Recalc Route", 116, 22)
+  frame.plannerButton = button(frame, T("Recalc Route"), 118, 22)
   frame.plannerButton:SetPoint("BOTTOMRIGHT", -14, 14)
   frame.plannerButton:SetScript("OnClick", function()
     local profession, _, rank, maxRank = SPP.Companion:DetectOpenProfession(SPP.Companion.activeMode)
@@ -337,7 +341,10 @@ function SPP.Companion:Update()
     frame:SetFrameLevel(self.activeParent:GetFrameLevel() + 10)
   end
 
-  frame.title:SetText(string.format("Leveling Guide - %s (%d/%d)", displayName or profession, rank or 0, maxRank or 0))
+  local profLabel = SPP.Client and SPP.Client.GetProfessionDisplayName
+    and SPP.Client:GetProfessionDisplayName(profession, displayName) or (displayName or profession)
+  frame.title:SetText(T("Leveling Guide - %s (%d/%d)", profLabel, rank or 0, maxRank or 0))
+  if frame.plannerButton then frame.plannerButton:SetText(T("Recalc Route")) end
   if frame.progressFill then
     local startSkill = plan.fromSkill or 1
     local targetSkill = plan.toSkill or maxRank or 300
@@ -350,14 +357,15 @@ function SPP.Companion:Update()
   local step, stepIndex, nextStep, completed = self:GetActiveStep(plan, rank, bagCounts)
   if completed or not step then
     frame.activeRecipe = nil
-    frame.progress:SetText(string.format("Target %d reached!", plan.toSkill or rank or 0))
+    frame.progress:SetText(T("Target %d reached!", plan.toSkill or rank or 0))
     frame.icon:SetTexture(UNKNOWN_ICON)
-    frame.recipeName:SetText("Route completed")
-    frame.stepMeta:SetText("Calculate a new target in Planner")
+    frame.recipeName:SetText(T("Route completed"))
+    frame.stepMeta:SetText(T("Calculate a new target in Planner"))
     frame.actionNote:SetTextColor(0.45, 1, 0.45)
-    frame.actionNote:SetText("All planned steps are complete.")
+    frame.actionNote:SetText(T("All planned steps are complete."))
     for _, row in ipairs(frame.reagentRows) do row:Hide() end
     frame.nextStep:SetText("")
+    frame.selectButton:SetText(T("Select recipe"))
     frame.selectButton:SetEnabled(false)
     frame:Show()
     return true
@@ -366,15 +374,16 @@ function SPP.Companion:Update()
   local recipe = step.recipe
   frame.activeRecipe = recipe
   local remainingCrafts = self:EstimateRemainingCrafts(step, rank)
-  frame.progress:SetText(string.format("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
+  frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
   local texture = SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]])
     or UNKNOWN_ICON
   frame.icon:SetTexture(texture)
-  frame.recipeName:SetText(recipe[SPP.R.NAME])
+  frame.recipeName:SetText(SPP.Data:GetRecipeName(recipe))
   local chance = SPP.Data:GetSkillupChance(recipe, rank or step.fromSkill or 1)
   local chanceSuffix = chance > 0 and string.format(" (%d%%)", math.floor(chance * 100 + 0.5)) or ""
-  frame.stepMeta:SetText(string.format("%d->%d%s | ~%d craft%s",
-    math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0, chanceSuffix, remainingCrafts, remainingCrafts == 1 and "" or "s"))
+  local metaFmt = remainingCrafts == 1 and "%d->%d%s | ~%d craft" or "%d->%d%s | ~%d crafts"
+  frame.stepMeta:SetText(T(metaFmt,
+    math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0, chanceSuffix, remainingCrafts))
 
   local spellId = recipe[SPP.R.SPELL]
   local known = (SPP.UI and SPP.UI.knownRecipes and SPP.UI.knownRecipes[spellId])
@@ -382,19 +391,19 @@ function SPP.Companion:Update()
     or (IsPlayerSpell and IsPlayerSpell(spellId))
   if known then
     frame.actionNote:SetTextColor(0.45, 1, 0.45)
-    frame.actionNote:SetText("Ready to craft")
+    frame.actionNote:SetText(T("Ready to craft"))
   elseif step.acquisitionKind == "trainer" then
     frame.actionNote:SetTextColor(1, 0.82, 0.2)
-    frame.actionNote:SetText("Train recipe from profession trainer")
+    frame.actionNote:SetText(T("Train recipe from profession trainer"))
   elseif step.acquisitionKind == "owned" then
     frame.actionNote:SetTextColor(1, 0.82, 0.2)
-    frame.actionNote:SetText("Learn recipe item from your bags")
+    frame.actionNote:SetText(T("Learn recipe item from your bags"))
   elseif step.acquisitionKind == "vendor" or step.acquisitionKind == "auction" then
     frame.actionNote:SetTextColor(1, 0.55, 0.25)
-    frame.actionNote:SetText("Buy & learn: " .. SPP.Data:GetItemName(step.recipeItem or step.acquisitionItem))
+    frame.actionNote:SetText(T("Buy & learn: %s", SPP.Data:GetItemName(step.recipeItem or step.acquisitionItem)))
   else
     frame.actionNote:SetTextColor(0.85, 0.88, 0.82)
-    frame.actionNote:SetText("Craft to advance skill")
+    frame.actionNote:SetText(T("Craft to advance skill"))
   end
 
   local reagents = recipe[SPP.R.REAGENTS] or {}
@@ -421,27 +430,34 @@ function SPP.Companion:Update()
   end
 
   if nextStep and nextStep.recipe then
-    frame.nextStep:SetText(string.format("Next (%d-%d): %s",
-      nextStep.fromSkill or 0, nextStep.toSkill or 0, nextStep.recipe[SPP.R.NAME]))
+    frame.nextStep:SetText(T("Next (%d-%d): %s",
+      nextStep.fromSkill or 0, nextStep.toSkill or 0, SPP.Data:GetRecipeName(nextStep.recipe)))
   else
-    frame.nextStep:SetText("Final step of the planned route.")
+    frame.nextStep:SetText(T("Final step of the planned route."))
   end
 
   if known then
     frame.selectMode = "select"
-    frame.selectButton:SetText("Select recipe")
+    frame.selectButton:SetText(T("Select recipe"))
     frame.selectButton:SetEnabled(true)
   elseif step.acquisitionKind then
     frame.selectMode = "sources"
-    frame.selectButton:SetText("How to learn")
+    frame.selectButton:SetText(T("How to learn"))
     frame.selectButton:SetEnabled(true)
   else
     frame.selectMode = "select"
-    frame.selectButton:SetText("Select recipe")
+    frame.selectButton:SetText(T("Select recipe"))
     frame.selectButton:SetEnabled(false)
   end
   frame:Show()
   return true
+end
+
+function SPP.Companion:ApplyLocale()
+  if self.frame then
+    if self.frame.plannerButton then self.frame.plannerButton:SetText(T("Recalc Route")) end
+  end
+  if self.activeParent then self:Update() end
 end
 
 function SPP.Companion:Attach(parent, mode)
