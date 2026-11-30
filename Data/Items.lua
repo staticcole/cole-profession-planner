@@ -1,4 +1,4 @@
--- Generated file. Item tuple: {name, vendorBuyPriceInCopper}.
+-- Generated file. Item tuple: {name, vendorBuyPriceInCopper, vendorSellPriceInCopper}.
 SPP_ITEM_DATA = {
   [118]={"Minor Healing Potion",nil},
   [159]={"Refreshing Spring Water",5},
@@ -1625,7 +1625,7 @@ SPP_ITEM_DATA = {
   [16202]={"Lesser Eternal Essence",nil},
   [16203]={"Greater Eternal Essence",nil},
   [16204]={"Illusion Dust",nil},
-  [16206]={"Arcanite Rod",nil},
+  [16206]={"Arcanite Rod",4000},
   [16207]={"Runed Arcanite Rod",nil},
   [16214]={"Formula: Enchant Bracer - Greater Intellect",nil},
   [16215]={"Formula: Enchant Boots - Greater Stamina",nil},

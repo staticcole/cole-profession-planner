@@ -98,8 +98,10 @@ function SPP.Price:GetPlanAuctionAge(plan)
 end
 
 function SPP.Price:GetUnitPrice(itemId)
-  local vendor = SPP.Data:GetVendorPrice(itemId)
-  if validPrice(vendor) then return vendor, "Vendor" end
+  local vendor, discountPct = SPP.Data:GetDiscountedVendorPrice(itemId)
+  if validPrice(vendor) then
+    return vendor, (discountPct and discountPct > 0) and string.format("Vendor (-%d%%)", discountPct) or "Vendor"
+  end
 
   local best, provider
   local manual = ColeProfessionPlannerDB and ColeProfessionPlannerDB.manualPrices and ColeProfessionPlannerDB.manualPrices[itemId]
@@ -109,6 +111,26 @@ function SPP.Price:GetUnitPrice(itemId)
   if validPrice(auction) and (not best or auction < best) then best, provider = auction, auctionProvider end
 
   return best, provider
+end
+
+function SPP.Price:GetRecipeCostWithDiscount(recipe, options, discountPct)
+  if not recipe then return nil, false end
+  local R = SPP.R
+  local reagents = recipe[R.REAGENTS]
+  local total, hasVendorReagent = 0, false
+  for index = 1, #reagents, 2 do
+    local itemId, quantity = reagents[index], reagents[index + 1]
+    local price
+    if SPP.Data:IsStandardVendorReagent(itemId) then
+      hasVendorReagent = true
+      price = SPP.Data:GetDiscountedVendorPrice(itemId, discountPct)
+    else
+      price = self:GetEffectivePrice(itemId, options, {})
+    end
+    if not price then return nil, hasVendorReagent end
+    total = total + price * quantity
+  end
+  return total, hasVendorReagent
 end
 
 function SPP.Price:GetRecipeCost(recipe, options, visiting)

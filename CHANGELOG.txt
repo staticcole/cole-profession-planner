@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.35-tbc
+----------
+
+- Removed auction quantity counts next to Auction prices in tooltips for cleaner price lines.
+- Added Vendor Sell price lines (with standard WoW coin icons) to item tooltips using live client item info and synced DB2 sell prices.
+- Suppressed Auction prices on standard profession vendor reagents (threads, dyes, vials, fluxes, spices, rods, woods), normalized their base vendor prices to exact official copper values, and always priced them from the vendor in recipes and routes.
+- Added automatic faction reputation and PvP Rank 3 vendor discount detection (0% / -10% / -20% on WoW Forever; 0% / -5% / -10% / -15% / -20% on TBC Classic), displayed alternative discount variants on vendor reagent and recipe craft-cost tooltips, and added /cole discount <auto|0|5|10|15|20>.
+
 0.9.34-tbc
 ----------
 
