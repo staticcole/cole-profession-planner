@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Cole Profession Planner
-## Notes: Profession recipe browser and bag/auction-aware leveling planner for WoW Forever.
+## Notes: Profession leveling planner, built-in Auction House scanner, craft cost/profit overlay, and Recipe Library for WoW Forever.
 ## Author: Sol
 ## Version: 0.9.41-forever
 ## X-Flavor: WoW Forever
