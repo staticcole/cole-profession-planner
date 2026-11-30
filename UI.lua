@@ -195,6 +195,30 @@ local function searchBox(parent, width)
   return edit
 end
 
+local function applyVerticalGradient(tex, r1, g1, b1, a1, r2, g2, b2, a2)
+  if tex.SetGradient and CreateColor then
+    pcall(tex.SetGradient, tex, "VERTICAL", CreateColor(r2, g2, b2, a2), CreateColor(r1, g1, b1, a1))
+  else
+    tex:SetVertexColor((r1 + r2) * 0.5, (g1 + g2) * 0.5, (b1 + b2) * 0.5, (a1 + a2) * 0.5)
+  end
+end
+
+local function createFramedIcon(parent, size, layer)
+  local holder = CreateFrame("Frame", nil, parent)
+  holder:SetSize(size + 2, size + 2)
+  local border = holder:CreateTexture(nil, "BACKGROUND")
+  border:SetAllPoints()
+  border:SetTexture("Interface\\Buttons\\WHITE8X8")
+  border:SetVertexColor(0.36, 0.31, 0.20, 0.92)
+  local tex = holder:CreateTexture(nil, layer or "ARTWORK")
+  tex:SetPoint("TOPLEFT", 1, -1)
+  tex:SetPoint("BOTTOMRIGHT", -1, 1)
+  if tex.SetTexCoord then tex:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+  holder.border = border
+  holder.tex = tex
+  return tex, holder
+end
+
 local function createCard(parent, titleText)
   local card = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
   if card.SetBackdrop then
@@ -204,8 +228,8 @@ local function createCard(parent, titleText)
       tile = true, tileSize = 16, edgeSize = 12,
       insets = { left = 3, right = 3, top = 3, bottom = 3 }
     })
-    card:SetBackdropColor(0.055, 0.062, 0.072, 0.94)
-    card:SetBackdropBorderColor(0.36, 0.32, 0.22, 0.92)
+    card:SetBackdropColor(0.048, 0.054, 0.064, 0.95)
+    card:SetBackdropBorderColor(0.38, 0.33, 0.22, 0.92)
   end
   if titleText then
     local headerBg = card:CreateTexture(nil, "ARTWORK")
@@ -213,17 +237,41 @@ local function createCard(parent, titleText)
     headerBg:SetPoint("TOPRIGHT", -3, -3)
     headerBg:SetHeight(26)
     headerBg:SetTexture("Interface\\Buttons\\WHITE8X8")
-    headerBg:SetVertexColor(0.11, 0.12, 0.145, 0.95)
+    applyVerticalGradient(headerBg, 0.145, 0.155, 0.185, 0.98, 0.085, 0.092, 0.112, 0.98)
     local divider = card:CreateTexture(nil, "OVERLAY")
     divider:SetPoint("TOPLEFT", 3, -29)
     divider:SetPoint("TOPRIGHT", -3, -29)
     divider:SetHeight(1)
     divider:SetTexture("Interface\\Buttons\\WHITE8X8")
-    divider:SetVertexColor(0.42, 0.36, 0.22, 0.75)
+    divider:SetVertexColor(0.46, 0.39, 0.23, 0.85)
     card.headerTitle = label(card, titleText, "GameFontNormal")
     card.headerTitle:SetPoint("TOPLEFT", 10, -9)
   end
   return card
+end
+
+local function createStatPill(parent, titleText)
+  local pill = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  pill:SetHeight(38)
+  if pill.SetBackdrop then
+    pill:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true, tileSize = 16, edgeSize = 10,
+      insets = { left = 2, right = 2, top = 2, bottom = 2 }
+    })
+    pill:SetBackdropColor(0.075, 0.085, 0.102, 0.96)
+    pill:SetBackdropBorderColor(0.36, 0.31, 0.20, 0.85)
+  end
+  pill.label = label(pill, titleText, "GameFontDisableSmall")
+  pill.label:SetPoint("TOPLEFT", 8, -5)
+  pill.label:SetTextColor(0.68, 0.72, 0.78)
+  pill.value = label(pill, "—", "GameFontHighlight")
+  pill.value:SetPoint("BOTTOMLEFT", 8, 5)
+  pill.value:SetPoint("BOTTOMRIGHT", -6, 5)
+  pill.value:SetJustifyH("LEFT")
+  constrainFontString(pill.value, 16, 1, false)
+  return pill
 end
 
 local function createSlimScrollBar(parent, topOffset, bottomOffset, onOffsetChanged)
@@ -397,8 +445,13 @@ local function setRowRecipe(row, recipe, skill)
   row.map:Hide()
   local colorName = SPP.Data:GetColor(recipe, skill)
   local color = COLORS[colorName]
-  row.name:SetText(recipe[SPP.R.NAME])
+  local spellId = recipe[SPP.R.SPELL]
+  local isKnown = (SPP.UI.knownRecipes and SPP.UI.knownRecipes[spellId])
+    or (IsSpellKnown and IsSpellKnown(spellId))
+    or (IsPlayerSpell and IsPlayerSpell(spellId))
+  row.name:SetText((isKnown and "|cff40e659•|r " or "") .. recipe[SPP.R.NAME])
   row.name:SetTextColor(color[1], color[2], color[3])
+  if row.accent then row.accent:SetVertexColor(color[1], color[2], color[3], 0.9) end
   row.range:SetText(string.format("|cffff8000%d|r / |cffffe626%d|r / |cff40e659%d|r / |cff999999%d|r",
     recipe[SPP.R.ORANGE], recipe[SPP.R.YELLOW], recipe[SPP.R.GREEN], recipe[SPP.R.GRAY]))
   row.source:SetText(SPP.Data:GetSourceSummary(recipe, SPP.UI.expansion, SPP.UI.phase))
@@ -450,12 +503,19 @@ function SPP.UI:CreateRecipeRow(parent, index)
     row.background:SetVertexColor(0.06, 0.068, 0.08, 0.72)
   end
 
-  row.icon = row:CreateTexture(nil, "OVERLAY")
-  row.icon:SetSize(26, 26)
-  row.icon:SetPoint("LEFT", 4, 0)
+  row.accent = row:CreateTexture(nil, "ARTWORK")
+  row.accent:SetWidth(3)
+  row.accent:SetPoint("TOPLEFT", 0, -2)
+  row.accent:SetPoint("BOTTOMLEFT", 0, 2)
+  row.accent:SetTexture("Interface\\Buttons\\WHITE8X8")
+  row.accent:SetVertexColor(0.5, 0.5, 0.5, 0.8)
+
+  local iconTex, iconHolder = createFramedIcon(row, 24, "OVERLAY")
+  iconHolder:SetPoint("LEFT", 7, 0)
+  row.icon = iconTex
   row.name = label(row, "")
-  row.name:SetPoint("LEFT", row.icon, "RIGHT", 7, 0)
-  row.name:SetSize(205, 28)
+  row.name:SetPoint("LEFT", iconHolder, "RIGHT", 7, 0)
+  row.name:SetSize(202, 28)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 28, 1, false)
   row.range = label(row, "")
@@ -587,20 +647,28 @@ function SPP.UI:CreatePlanRow(parent, index)
   else
     row.background:SetVertexColor(0.06, 0.068, 0.08, 0.62)
   end
+  row.accent = row:CreateTexture(nil, "ARTWORK")
+  row.accent:SetWidth(3)
+  row.accent:SetPoint("TOPLEFT", 0, -2)
+  row.accent:SetPoint("BOTTOMLEFT", 0, 2)
+  row.accent:SetTexture("Interface\\Buttons\\WHITE8X8")
+  row.accent:SetVertexColor(1, 0.65, 0.1, 0.9)
+
   row.skill = label(row, "")
-  row.skill:SetPoint("LEFT", 34, 0)
+  row.skill:SetPoint("LEFT", 38, 0)
   row.skill:SetWidth(58)
+  row.skill:SetTextColor(0.95, 0.85, 0.55)
   constrainFontString(row.skill, 14, 1, false)
-  row.icon = row:CreateTexture(nil, "ARTWORK")
-  row.icon:SetSize(26, 26)
-  row.icon:SetPoint("LEFT", 4, 0)
+  local iconTex, iconHolder = createFramedIcon(row, 26, "ARTWORK")
+  iconHolder:SetPoint("LEFT", 7, 0)
+  row.icon = iconTex
   row.name = label(row, "")
-  row.name:SetPoint("TOPLEFT", 94, -3)
+  row.name:SetPoint("TOPLEFT", 98, -3)
   row.name:SetPoint("TOPRIGHT", -208, -3)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 14, 1, false)
   row.materials = label(row, "", "GameFontDisableSmall")
-  row.materials:SetPoint("TOPLEFT", 94, -20)
+  row.materials:SetPoint("TOPLEFT", 98, -20)
   row.materials:SetPoint("TOPRIGHT", -208, -20)
   row.materials:SetJustifyH("LEFT")
   row.materials:SetTextColor(0.72, 0.76, 0.78)
@@ -703,11 +771,11 @@ function SPP.UI:CreateShoppingRow(parent, index)
   else
     row.background:SetVertexColor(0.06, 0.068, 0.08, 0.58)
   end
-  row.icon = row:CreateTexture(nil, "ARTWORK")
-  row.icon:SetSize(24, 24)
-  row.icon:SetPoint("LEFT", 4, 0)
+  local iconTex, iconHolder = createFramedIcon(row, 22, "ARTWORK")
+  iconHolder:SetPoint("LEFT", 5, 0)
+  row.icon = iconTex
   row.name = label(row, "")
-  row.name:SetPoint("LEFT", 34, 0)
+  row.name:SetPoint("LEFT", iconHolder, "RIGHT", 7, 0)
   row.name:SetPoint("RIGHT", -136, 0)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 26, 1, false)
@@ -1229,30 +1297,30 @@ function SPP.UI:Create()
   background:SetVertexColor(0.038, 0.044, 0.054, 0.98)
   self.background = background
 
-  -- Modern top header banner with Cole emblem
+  -- Modern top header banner with Cole emblem and subtle depth gradient
   local headerBanner = frame:CreateTexture(nil, "ARTWORK")
   headerBanner:SetPoint("TOPLEFT", 10, -10)
   headerBanner:SetPoint("TOPRIGHT", -10, -10)
   headerBanner:SetHeight(38)
   headerBanner:SetTexture("Interface\\Buttons\\WHITE8X8")
-  headerBanner:SetVertexColor(0.085, 0.095, 0.115, 0.96)
+  applyVerticalGradient(headerBanner, 0.13, 0.145, 0.175, 0.98, 0.07, 0.078, 0.098, 0.98)
   local headerLine = frame:CreateTexture(nil, "OVERLAY")
   headerLine:SetPoint("TOPLEFT", 10, -48)
   headerLine:SetPoint("TOPRIGHT", -10, -48)
   headerLine:SetHeight(1)
   headerLine:SetTexture("Interface\\Buttons\\WHITE8X8")
-  headerLine:SetVertexColor(0.50, 0.42, 0.24, 0.85)
+  headerLine:SetVertexColor(0.55, 0.46, 0.25, 0.9)
 
-  local emblem = frame:CreateTexture(nil, "OVERLAY")
-  emblem:SetSize(26, 26)
-  emblem:SetPoint("TOPLEFT", 18, -16)
+  local emblem, emblemHolder = createFramedIcon(frame, 26, "OVERLAY")
+  emblemHolder:SetPoint("TOPLEFT", 16, -15)
   emblem:SetTexture("Interface\\AddOns\\ColeProfessionPlanner\\Media\\ColeIcon.tga")
+  if emblem.SetTexCoord then emblem:SetTexCoord(0.04, 0.96, 0.04, 0.96) end
 
   frame:Hide()
   if UISpecialFrames then table.insert(UISpecialFrames, "ColeProfessionPlannerFrame") end
 
   local title = label(frame, "Cole Profession Planner", "GameFontNormalLarge")
-  title:SetPoint("LEFT", emblem, "RIGHT", 9, 0)
+  title:SetPoint("LEFT", emblemHolder, "RIGHT", 9, 0)
   local clientBadge = CreateFrame("Frame", nil, frame)
   clientBadge:SetSize(280, 18)
   clientBadge:SetPoint("TOPRIGHT", -44, -20)
@@ -1365,7 +1433,13 @@ function SPP.UI:Create()
   browserTopBg:SetPoint("TOPRIGHT", -3, -3)
   browserTopBg:SetHeight(34)
   browserTopBg:SetTexture("Interface\\Buttons\\WHITE8X8")
-  browserTopBg:SetVertexColor(0.10, 0.11, 0.135, 0.95)
+  applyVerticalGradient(browserTopBg, 0.14, 0.15, 0.18, 0.98, 0.085, 0.092, 0.112, 0.98)
+  local browserDivider = self.browserPanel:CreateTexture(nil, "OVERLAY")
+  browserDivider:SetPoint("TOPLEFT", 3, -37)
+  browserDivider:SetPoint("TOPRIGHT", -3, -37)
+  browserDivider:SetHeight(1)
+  browserDivider:SetTexture("Interface\\Buttons\\WHITE8X8")
+  browserDivider:SetVertexColor(0.46, 0.39, 0.23, 0.8)
 
   self.search = searchBox(self.browserPanel, 194)
   self.search:SetPoint("TOPLEFT", 12, -9)
@@ -1388,6 +1462,10 @@ function SPP.UI:Create()
   self.filterProfitBtn = button(self.browserPanel, "Profitable", 78, 22)
   self.filterProfitBtn:SetPoint("LEFT", self.filterKnownBtn, "RIGHT", 4, 0)
   self.filterProfitBtn:SetScript("OnClick", function() setBrowserFilter("profitable") end)
+  self.filterIndicator = self.browserPanel:CreateTexture(nil, "OVERLAY")
+  self.filterIndicator:SetHeight(2)
+  self.filterIndicator:SetTexture("Interface\\Buttons\\WHITE8X8")
+  self.filterIndicator:SetVertexColor(1, 0.82, 0, 1)
 
   self.browserSort = self.browserSort or "skill"
   self.browserSortButton = button(self.browserPanel, "Sort: Skill", 92, 22)
@@ -1757,24 +1835,40 @@ function SPP.UI:Create()
 
   self.routeCountLabel = label(self.routePanel, "", "GameFontDisableSmall")
   self.routeCountLabel:SetPoint("TOPRIGHT", -12, -10)
+
+  -- 3-metric KPI Summary Strip inside Leveling Route card
+  self.kpiCost = createStatPill(self.routePanel, "Estimated Cost")
+  self.kpiCost:SetPoint("TOPLEFT", 8, -36)
+  self.kpiCost:SetWidth(182)
+  self.kpiSkill = createStatPill(self.routePanel, "Skill Path")
+  self.kpiSkill:SetPoint("LEFT", self.kpiCost, "RIGHT", 6, 0)
+  self.kpiSkill:SetWidth(144)
+  self.kpiTime = createStatPill(self.routePanel, "Crafts & Time")
+  self.kpiTime:SetPoint("LEFT", self.kpiSkill, "RIGHT", 6, 0)
+  self.kpiTime:SetPoint("TOPRIGHT", -8, -36)
+
   local planSkillHeader = label(self.routePanel, "Skill", "GameFontNormalSmall")
-  planSkillHeader:SetPoint("TOPLEFT", 16, -36)
+  planSkillHeader:SetPoint("TOPLEFT", 16, -82)
   local planRecipeHeader = label(self.routePanel, "Recipe & Materials", "GameFontNormalSmall")
-  planRecipeHeader:SetPoint("TOPLEFT", 104, -36)
+  planRecipeHeader:SetPoint("TOPLEFT", 104, -82)
   local planCraftHeader = label(self.routePanel, "Crafts", "GameFontNormalSmall")
-  planCraftHeader:SetPoint("TOPRIGHT", -174, -36)
+  planCraftHeader:SetPoint("TOPRIGHT", -174, -82)
   local planTimeHeader = label(self.routePanel, "Time", "GameFontNormalSmall")
-  planTimeHeader:SetPoint("TOPRIGHT", -122, -36)
+  planTimeHeader:SetPoint("TOPRIGHT", -122, -82)
   local planCostHeader = label(self.routePanel, "Cost", "GameFontNormalSmall")
-  planCostHeader:SetPoint("TOPRIGHT", -24, -36)
+  planCostHeader:SetPoint("TOPRIGHT", -24, -82)
   self.planRows = {}
   for i = 1, VISIBLE_PLAN_ROWS do
     self.planRows[i] = self:CreatePlanRow(self.routePanel, i)
     self.planRows[i]:ClearAllPoints()
-    self.planRows[i]:SetPoint("TOPLEFT", 8, -54 - ((i - 1) * 58))
-    self.planRows[i]:SetPoint("TOPRIGHT", -18, -54 - ((i - 1) * 58))
+    self.planRows[i]:SetPoint("TOPLEFT", 8, -100 - ((i - 1) * 58))
+    self.planRows[i]:SetPoint("TOPRIGHT", -18, -100 - ((i - 1) * 58))
   end
-  self.planScrollBar = createSlimScrollBar(self.routePanel, -54, 28, function(newOffset)
+  self.planEmptyState = label(self.routePanel, "Click Calculate Route to build the cheapest leveling path for your skill range.", "GameFontDisable")
+  self.planEmptyState:SetPoint("CENTER", self.routePanel, "CENTER", 0, -18)
+  self.planEmptyState:SetWidth(340)
+  self.planEmptyState:SetJustifyH("CENTER")
+  self.planScrollBar = createSlimScrollBar(self.routePanel, -100, 28, function(newOffset)
     self.planOffset = newOffset
     self:UpdatePlanRows()
   end)
@@ -1882,6 +1976,17 @@ function SPP.UI:UpdateBrowser()
   end
   if self.filterProfitBtn and self.filterProfitBtn.LockHighlight then
     if filterMode == "profitable" then self.filterProfitBtn:LockHighlight() else self.filterProfitBtn:UnlockHighlight() end
+  end
+  if self.filterIndicator then
+    local activeBtn = filterMode == "known" and self.filterKnownBtn
+      or filterMode == "profitable" and self.filterProfitBtn
+      or self.filterAllBtn
+    if activeBtn then
+      self.filterIndicator:ClearAllPoints()
+      self.filterIndicator:SetPoint("TOPLEFT", activeBtn, "BOTTOMLEFT", 2, -1)
+      self.filterIndicator:SetPoint("TOPRIGHT", activeBtn, "BOTTOMRIGHT", -2, -1)
+      self.filterIndicator:Show()
+    end
   end
 
   for _, recipe in ipairs(SPP.Data.professions[self.profession] or {}) do
@@ -2060,6 +2165,10 @@ function SPP.UI:UpdatePlanRows()
         or (step.fromSkill .. " - " .. step.toSkill))
       row.name:SetText(step.recipe[SPP.R.NAME])
       row.icon:SetTexture(recipeIcon(step.recipe))
+      if row.accent then
+        local stepColor = COLORS[SPP.Data:GetColor(step.recipe, step.fromSkill or 1)] or COLORS.orange
+        row.accent:SetVertexColor(stepColor[1], stepColor[2], stepColor[3], 0.92)
+      end
       row.materials:SetText(formatStepMaterials(step))
       row.crafts:SetText(string.format("%.1f", step.expectedCrafts))
       row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
@@ -2079,6 +2188,17 @@ function SPP.UI:UpdatePlanRows()
       row.flags:SetText("")
     end
   end
+  if self.planEmptyState then
+    if #steps > 0 then
+      self.planEmptyState:Hide()
+    elseif self.plan and self.plan.priceDiscovery then
+      self.planEmptyState:SetText(string.format("%d auction prices needed.\nOpen the Auction House and click Scan Full AH.", self.plan.missingPriceCount or 0))
+      self.planEmptyState:Show()
+    else
+      self.planEmptyState:SetText("Click Calculate Route to build the cheapest leveling path for your skill range.")
+      self.planEmptyState:Show()
+    end
+  end
   if self.routeCountLabel then
     self.routeCountLabel:SetText(#steps > 0 and string.format("%d step%s", #steps, #steps == 1 and "" or "s") or "")
   end
@@ -2091,8 +2211,36 @@ function SPP.UI:UpdatePlanRows()
   else
     self.totalLabel:SetText(self.plan and ("Total: " .. formatTooltipCoins(self.plan.totalCost) .. bagSuffix) or "")
   end
-  local totalSeconds = 0
-  for _, step in ipairs(steps) do totalSeconds = totalSeconds + (step.craftSeconds or 0) end
+  local totalSeconds, totalCrafts = 0, 0
+  for _, step in ipairs(steps) do
+    totalSeconds = totalSeconds + (step.craftSeconds or 0)
+    totalCrafts = totalCrafts + (step.expectedCrafts or 0)
+  end
+  if self.kpiCost then
+    if self.plan and self.plan.priceDiscovery then
+      self.kpiCost.value:SetText("|cffffd200" .. tostring(self.plan.missingPriceCount or 0) .. " prices needed|r")
+    elseif self.plan and self.plan.totalCost then
+      self.kpiCost.value:SetText(formatTooltipCoins(self.plan.totalCost) .. (self.plan.usedInventory and " |cff75c94f+bags|r" or ""))
+    else
+      self.kpiCost.value:SetText("|cff888888—|r")
+    end
+  end
+  if self.kpiSkill then
+    if self.plan and not self.plan.priceDiscovery and self.plan.fromSkill and self.plan.toSkill then
+      local gain = math.max(0, (self.plan.toSkill or 0) - (self.plan.fromSkill or 0))
+      self.kpiSkill.value:SetText(string.format("|cffffd200%d → %d|r  |cff75c94f(+%d)|r",
+        self.plan.fromSkill, self.plan.toSkill, gain))
+    else
+      self.kpiSkill.value:SetText("|cff888888—|r")
+    end
+  end
+  if self.kpiTime then
+    if #steps > 0 then
+      self.kpiTime.value:SetText(string.format("~%d crafts  •  %s", math.ceil(totalCrafts), formatDuration(totalSeconds)))
+    else
+      self.kpiTime.value:SetText("|cff888888—|r")
+    end
+  end
   if self.selectionLabel then
     local selection = self.plan and self.plan.selection or (self.routeMode == "fast"
       and "Fast: orange recipes first"
@@ -2257,12 +2405,23 @@ function SPP.UI:UpdateShoppingRows()
       row.name:SetText(material.name)
       if material.recipe then
         row.name:SetTextColor(1, 0.82, 0.2)
+      elseif material.vendor then
+        row.name:SetTextColor(0.75, 0.96, 0.78)
       else
         row.name:SetTextColor(1, 1, 1)
       end
+      if row.background then
+        if material.vendor then
+          row.background:SetVertexColor(0.055, 0.095, 0.068, 0.65)
+        elseif index % 2 == 0 then
+          row.background:SetVertexColor(0.095, 0.105, 0.12, 0.58)
+        else
+          row.background:SetVertexColor(0.06, 0.068, 0.08, 0.58)
+        end
+      end
       row.quantity:SetText("x" .. material.quantity)
-      row.cost:SetText((unitPrice and formatTooltipCoins(unitPrice * material.quantity) or "Price needed")
-        .. (material.vendor and " |cff75c94fV|r" or ""))
+      row.cost:SetText((unitPrice and formatTooltipCoins(unitPrice * material.quantity) or "|cffff5544Price needed|r")
+        .. (material.vendor and " |cff75c94f(V)|r" or ""))
       row:Show()
     end
   end
