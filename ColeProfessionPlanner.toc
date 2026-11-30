@@ -2,7 +2,7 @@
 ## Title: Cole Profession Planner
 ## Notes: Profession recipe browser and bag/auction-aware leveling planner for WoW Forever.
 ## Author: Sol
-## Version: 0.9.34-forever
+## Version: 0.9.35-forever
 ## X-Flavor: WoW Forever
 ## X-Curse-Project-ID: 1612847
 ## IconTexture: Interface\AddOns\ColeProfessionPlanner\Media\ColeIcon.tga

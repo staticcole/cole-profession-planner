@@ -114,6 +114,8 @@ function SPP.RecipeOverlay:ComputeCostSummary(recipe, selected)
   end
 
   return {
+    recipe = recipe,
+    priceOptions = priceOptions,
     craftCost = craftCost,
     partialCost = total,
     missingCount = missingCount,
@@ -182,8 +184,11 @@ local function showCostTooltip(region, costSummary, recipeName)
   if not costSummary then return end
   GameTooltip:SetOwner(region, "ANCHOR_TOP")
   GameTooltip:SetText((recipeName or "Recipe") .. " — Craft Cost", 1, 1, 1)
+  local hasVendorLine = false
   for _, line in ipairs(costSummary.lines or {}) do
-    local left = string.format("%s x%d", line.name, line.quantity)
+    local isVendor = line.provider and line.provider:find("Vendor", 1, true)
+    if isVendor then hasVendorLine = true end
+    local left = string.format("%s x%d%s", line.name, line.quantity, isVendor and (" (" .. line.provider .. ")") or "")
     if line.lineCost then
       GameTooltip:AddDoubleLine(left, formatCoins(line.lineCost), 1, 1, 1, 1, 1, 1)
     else
@@ -192,7 +197,30 @@ local function showCostTooltip(region, costSummary, recipeName)
   end
   GameTooltip:AddLine(" ")
   if costSummary.craftCost then
-    GameTooltip:AddDoubleLine("Craft Cost", formatCoins(costSummary.craftCost), 1, 0.82, 0, 1, 1, 1)
+    local activePct = SPP.Data and SPP.Data.GetVendorDiscountInfo and SPP.Data:GetVendorDiscountInfo() or 0
+    local costLabel = (hasVendorLine and activePct > 0)
+      and string.format("Craft Cost (-%d%%)", activePct) or "Craft Cost"
+    GameTooltip:AddDoubleLine(costLabel, formatCoins(costSummary.craftCost), 1, 0.82, 0, 1, 1, 1)
+    if hasVendorLine and costSummary.recipe and SPP.Price and SPP.Price.GetRecipeCostWithDiscount then
+      local labels, values, seen = {}, {}, {}
+      for _, pct in ipairs({ 0, 10, 20 }) do
+        if pct ~= activePct then
+          local c = SPP.Price:GetRecipeCostWithDiscount(costSummary.recipe, costSummary.priceOptions, pct)
+          if c and c ~= costSummary.craftCost and not seen[c] then
+            seen[c] = true
+            table.insert(labels, pct == 0 and "0%" or string.format("-%d%%", pct))
+            table.insert(values, formatCoins(c))
+          end
+        end
+      end
+      if #labels > 0 then
+        GameTooltip:AddDoubleLine(
+          string.format("Craft Cost (%s)", table.concat(labels, " / ")),
+          table.concat(values, " / "),
+          0.8, 0.8, 0.8, 0.9, 0.9, 0.9
+        )
+      end
+    end
   elseif costSummary.missingCount > 0 then
     GameTooltip:AddDoubleLine("Missing Prices", tostring(costSummary.missingCount) .. " reagent(s) — scan AH", 1, 0.45, 0.25, 1, 0.82, 0.2)
   end

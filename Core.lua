@@ -154,6 +154,26 @@ local function slashCommand(message)
     local nextState = not SPP.VanillaScanner:IsTooltipEnabled()
     ColeProfessionPlannerDB.showTooltipPrices = nextState
     print("|cff75c94fCole:|r AH item tooltip prices " .. (nextState and "enabled." or "disabled."))
+  elseif command == "discount" then
+    local val = rest:lower()
+    if val == "auto" or val == "clear" then
+      ColeProfessionPlannerDB.vendorDiscount = nil
+      SPP.Price:ClearCache()
+      local pct = SPP.Data:GetVendorDiscountInfo()
+      print(string.format("|cff75c94fCole:|r vendor discount set to auto (-%d%%).", pct))
+    else
+      local pct = tonumber(val)
+      if pct and (pct == 0 or pct == 5 or pct == 10 or pct == 15 or pct == 20) then
+        ColeProfessionPlannerDB.vendorDiscount = pct
+        SPP.Price:ClearCache()
+        print(string.format("|cff75c94fCole:|r vendor discount set to -%d%%.", pct))
+      else
+        local active = SPP.Data:GetVendorDiscountInfo()
+        print(string.format("|cff75c94fCole:|r current vendor discount: -%d%%. Usage: /cole discount <auto|0|5|10|15|20>", active))
+      end
+    end
+    if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+    if SPP.UI and SPP.UI.frame and SPP.UI.frame:IsShown() then SPP.UI:Refresh() end
   elseif command == "scan" then
     local action = rest:lower()
     if action == "stop" or action == "cancel" then
@@ -218,7 +238,8 @@ local function slashCommand(message)
     print("  /cole lf  - build copyable LF crafter message from Cole Craft List")
     print("  /cole fullscan  - scan the entire Auction House (no Auctionator needed)")
     print("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)")
-    print("  /cole tooltips  - toggle Cole AH prices on item tooltips")
+    print("  /cole tooltips  - toggle item & recipe tooltip prices")
+    print("  /cole discount <auto|0|5|10|15|20>  - set or auto-detect vendor discount")
     print("  /cole list [search|clear]  - manage, search, or clear Cole Craft List")
     print("  /cole phase <1-6|auto>  - override or restore content phase")
     print("  /cole price <itemId> <12g34s56c>  - set manual unit price")

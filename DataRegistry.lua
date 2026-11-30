@@ -261,9 +261,94 @@ function SPP.Data:GetVendorPrice(itemId)
   return self.vendorRecipeItems[itemId] and 0 or nil
 end
 
+function SPP.Data:GetVendorSellPrice(itemId)
+  if not itemId then return nil end
+  local sellPrice
+  if C_Item and C_Item.GetItemInfo then
+    local ok, _, _, _, _, _, _, _, _, _, _, liveSell = pcall(C_Item.GetItemInfo, itemId)
+    if ok and type(liveSell) == "number" and liveSell > 0 then sellPrice = liveSell end
+  end
+  if not sellPrice and GetItemInfo then
+    local ok, _, _, _, _, _, _, _, _, _, _, liveSell = pcall(GetItemInfo, itemId)
+    if ok and type(liveSell) == "number" and liveSell > 0 then sellPrice = liveSell end
+  end
+  if sellPrice then return sellPrice end
+  local item = SPP_ITEM_DATA and SPP_ITEM_DATA[itemId]
+  if item and type(item[3]) == "number" and item[3] > 0 then return item[3] end
+  return nil
+end
+
 function SPP.Data:IsVendorItem(itemId)
   local price = self:GetVendorPrice(itemId)
   return type(price) == "number" and price > 0
+end
+
+function SPP.Data:IsStandardVendorReagent(itemId)
+  if not itemId then return false end
+  if self.recipesByRecipeItem[itemId] or self.vendorRecipeItems[itemId] then return false end
+  local item = SPP_ITEM_DATA and SPP_ITEM_DATA[itemId]
+  return item ~= nil and type(item[2]) == "number" and item[2] > 0
+end
+
+local CAPITAL_FACTIONS = {
+  Alliance = { 72, 47, 69, 54, 930 }, -- Stormwind, Ironforge, Darnassus, Gnomeregan, Exodar
+  Horde = { 76, 81, 68, 530, 911 }    -- Orgrimmar, Thunder Bluff, Undercity, Darkspear Trolls, Silvermoon
+}
+
+local function getBestCapitalStanding()
+  local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
+  local ids = CAPITAL_FACTIONS[faction]
+  if not ids then return 0 end
+  local best = 0
+  for _, factionId in ipairs(ids) do
+    local standing
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+      local ok, data = pcall(C_Reputation.GetFactionDataByID, factionId)
+      if ok and type(data) == "table" then standing = data.reaction end
+    elseif GetFactionInfoByID then
+      local ok, _, _, s = pcall(GetFactionInfoByID, factionId)
+      if ok then standing = s end
+    end
+    if type(standing) == "number" and standing > best then best = standing end
+  end
+  return best
+end
+
+function SPP.Data:GetVendorDiscountInfo()
+  local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
+  local isForever = client and client.isForever == true
+  local tiers = isForever and { 0, 10, 20 } or { 0, 5, 10, 15, 20 }
+  local override = ColeProfessionPlannerDB and tonumber(ColeProfessionPlannerDB.vendorDiscount)
+  if override and override >= 0 and override <= 20 then
+    return override, tiers
+  end
+  local standing = getBestCapitalStanding()
+  if isForever then
+    local repPct = standing >= 6 and 10 or 0
+    local pvpRank = UnitPVPRank and (UnitPVPRank("player") or 0) or 0
+    local pvpPct = pvpRank >= 7 and 10 or 0 -- PvP Rank 3 (Sergeant) = -10%
+    return math.min(20, repPct + pvpPct), tiers
+  end
+  local activePct = standing >= 8 and 20
+    or standing == 7 and 15
+    or standing == 6 and 10
+    or standing == 5 and 5
+    or 0
+  return activePct, tiers
+end
+
+function SPP.Data:ApplyVendorDiscount(basePrice, discountPct)
+  if type(basePrice) ~= "number" or basePrice <= 0 then return basePrice end
+  discountPct = tonumber(discountPct) or 0
+  if discountPct <= 0 then return basePrice end
+  return math.max(1, math.floor((basePrice * (100 - discountPct)) / 100))
+end
+
+function SPP.Data:GetDiscountedVendorPrice(itemId, discountPct)
+  local base = self:GetVendorPrice(itemId)
+  if type(base) ~= "number" or base <= 0 then return base, 0, base end
+  if discountPct == nil then discountPct = self:GetVendorDiscountInfo() end
+  return self:ApplyVendorDiscount(base, discountPct), discountPct, base
 end
 
 function SPP.Data:GetColor(recipe, skill)

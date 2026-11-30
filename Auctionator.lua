@@ -162,7 +162,7 @@ function SPP.Auctionator:GetShoppingRows(plan, auctionOnly)
   for itemId, quantity in pairs(plan and plan.shopping or {}) do
     if quantity > 0.001 then
       local name = SPP.Data:GetItemName(itemId)
-      local vendorPrice = SPP.Data:GetVendorPrice(itemId)
+      local vendorPrice = SPP.Data:GetDiscountedVendorPrice(itemId)
       if auctionOnly and vendorPrice and not plan.recipeOpportunityScan then
         -- Profession supplies have a fixed vendor price and never belong in an AH scan.
       elseif name == "Item " .. tostring(itemId) then
