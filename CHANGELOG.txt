@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.41-tbc
+----------
+
+- Fixed a missing arrow glyph box in the Skill Path summary card by using standard font-safe characters.
+- Aligned Shopping List prices cleanly on a single line by moving the (Vendor) label next to the material name and widening the Cost column.
+
 0.9.40-tbc
 ----------
 
