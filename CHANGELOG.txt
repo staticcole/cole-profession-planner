@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.34-tbc
+----------
+
+- Switched item, recipe, craft-overlay, and planner tooltips to standard Blizzard tooltip typography with native gold/silver/copper coin icons and grouped digits.
+- Added Craft Cost, Auction Value, and Craft Profit (with ROI%) from the latest AH scan directly to recipe item tooltips (Patterns/Plans/Formulas/Schematics) and recipe spell tooltips.
+- Replaced branded Cole button labels with clear action names across the UI: Plan Route, + Craft List, Planner, Scan Full AH, Craft List, Buy List, and Leveling Guide / Recalc Route.
+- Added a docked profession toolbar with a one-click Plan Route button right on ProfessionsFrame, TradeSkillFrame, and CraftFrame to immediately calculate the leveling path for the open profession from your current skill.
+
 0.9.33-tbc
 ----------
 

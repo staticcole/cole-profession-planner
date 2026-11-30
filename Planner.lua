@@ -808,6 +808,24 @@ function SPP.Planner:RestorePlan(saved)
   return plan
 end
 
+local GOLD_ICON = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:2:0|t"
+local SILVER_ICON = "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12:2:0|t"
+local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:2:0|t"
+
+local function formatGroupedNumber(value)
+  if BreakUpLargeNumbers then
+    local ok, formatted = pcall(BreakUpLargeNumbers, value)
+    if ok and formatted then return formatted end
+  end
+  local text = tostring(math.floor(value or 0))
+  while true do
+    local updated, count = text:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+    text = updated
+    if count == 0 then break end
+  end
+  return text
+end
+
 function SPP:FormatMoney(copper)
   if not copper then return "?" end
   local rounded = math.floor(copper + 0.5)
@@ -817,4 +835,22 @@ function SPP:FormatMoney(copper)
   if gold > 0 then return string.format("%dg %02ds %02dc", gold, silver, bronze) end
   if silver > 0 then return string.format("%ds %02dc", silver, bronze) end
   return bronze .. "c"
+end
+
+function SPP:FormatCoinText(copper)
+  if not copper then return "?" end
+  local neg = copper < 0
+  local rounded = math.floor(math.abs(copper) + 0.5)
+  local gold = math.floor(rounded / 10000)
+  local silver = math.floor((rounded % 10000) / 100)
+  local bronze = rounded % 100
+  local parts = {}
+  if gold > 0 then
+    table.insert(parts, formatGroupedNumber(gold) .. GOLD_ICON)
+  end
+  if silver > 0 or gold > 0 then
+    table.insert(parts, (gold > 0 and string.format("%02d", silver) or tostring(silver)) .. SILVER_ICON)
+  end
+  table.insert(parts, ((gold > 0 or silver > 0) and string.format("%02d", bronze) or tostring(bronze)) .. COPPER_ICON)
+  return (neg and "-" or "") .. table.concat(parts, " ")
 end

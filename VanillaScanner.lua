@@ -742,28 +742,73 @@ function SPP.VanillaScanner:Start(plan)
     #rows, #rows == 1 and "" or "s", apiMode == "modern" and "C_AuctionHouse" or "Classic AH")
 end
 
--- Item tooltip price integration (Mastercraft-style live AH price on every item tooltip)
+-- Item & recipe tooltip price integration (standard Blizzard tooltip typography & coin icons)
 function SPP.VanillaScanner:IsTooltipEnabled()
   if not ColeProfessionPlannerDB then return true end
   return ColeProfessionPlannerDB.showTooltipPrices ~= false
 end
 
+local function formatTooltipCoins(copper)
+  if SPP.FormatCoinText then return SPP:FormatCoinText(copper) end
+  return SPP:FormatMoney(copper)
+end
+
+function SPP.VanillaScanner:AppendRecipePricing(tooltip, recipe)
+  if not tooltip or not recipe or not SPP.Price then return false end
+  local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
+  local priceOpts = {
+    maxExpansion = (SPP.UI and SPP.UI.expansion) or (client and client.expansion) or 2,
+    maxPhase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6
+  }
+  local craftCost = SPP.Price.GetRecipeCost and SPP.Price:GetRecipeCost(recipe, priceOpts) or nil
+  local profit, profitDetails = SPP.Price.GetRecipeProfit and SPP.Price:GetRecipeProfit(recipe, priceOpts) or nil
+  if not craftCost and not profit then return false end
+
+  if craftCost then
+    tooltip:AddDoubleLine("Craft Cost", formatTooltipCoins(craftCost), 1, 0.82, 0, 1, 1, 1)
+  end
+  if profitDetails and profitDetails.grossRevenue then
+    tooltip:AddDoubleLine("Auction Value", formatTooltipCoins(profitDetails.grossRevenue), 1, 0.82, 0, 1, 1, 1)
+  end
+  if profit then
+    local sign = profit >= 0 and "+" or "-"
+    local marginText = profitDetails and profitDetails.margin
+      and string.format(" (%s%.0f%%)", profit >= 0 and "+" or "", profitDetails.margin * 100) or ""
+    local r, g, b = profit >= 0 and 0.1 or 1, profit >= 0 and 1 or 0.25, profit >= 0 and 0.1 or 0.25
+    tooltip:AddDoubleLine(
+      "Craft Profit",
+      sign .. formatTooltipCoins(math.abs(profit)) .. marginText,
+      1, 0.82, 0, r, g, b
+    )
+  end
+  return true
+end
+
+function SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId)
+  if not tooltip or not spellId or not self:IsTooltipEnabled() then return false end
+  local recipe = SPP.Data and SPP.Data.GetRecipeBySpellId and SPP.Data:GetRecipeBySpellId(spellId) or nil
+  if not recipe then return false end
+  return self:AppendRecipePricing(tooltip, recipe)
+end
+
 function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId)
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
-  local price, record, source = self:GetStoredPrice(itemId)
+  local price, record = self:GetStoredPrice(itemId)
   local vendorPrice = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
-  if not price and not vendorPrice then return end
+  local recipe = SPP.Data and SPP.Data.GetRecipeByItem and SPP.Data:GetRecipeByItem(itemId) or nil
+  if not price and not vendorPrice and not recipe then return end
 
   if price then
     local age = record and record.timestamp and formatAge(currentTime() - record.timestamp) or ""
-    local avail = record and record.available and record.available > 0 and (" (" .. record.available .. " on AH)") or ""
-    tooltip:AddDoubleLine(
-      "|cff75c94fCole AH|r" .. (age ~= "" and (" |cff999999(" .. age .. ")|r") or ""),
-      SPP:FormatMoney(price) .. avail,
-      1, 1, 1, 1, 0.82, 0
-    )
+    local avail = record and record.available and record.available > 0 and (" (" .. record.available .. ")") or ""
+    local leftLabel = age ~= "" and ("Auction (" .. age .. ")") or "Auction"
+    tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(price) .. avail, 1, 0.82, 0, 1, 1, 1)
   elseif vendorPrice and vendorPrice > 0 then
-    tooltip:AddDoubleLine("|cff75c94fCole Vendor|r", SPP:FormatMoney(vendorPrice), 1, 1, 1, 0.45, 1, 0.45)
+    tooltip:AddDoubleLine("Vendor", formatTooltipCoins(vendorPrice), 1, 0.82, 0, 1, 1, 1)
+  end
+
+  if recipe then
+    self:AppendRecipePricing(tooltip, recipe)
   end
 end
 
@@ -775,6 +820,12 @@ function SPP.VanillaScanner:InstallTooltipHooks()
       local itemId = data and data.id
       if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId) end
     end)
+    if Enum.TooltipDataType.Spell then
+      pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Spell, function(tooltip, data)
+        local spellId = data and data.id
+        if spellId then SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId) end
+      end)
+    end
   elseif GameTooltip and GameTooltip.HookScript then
     local function hookClassicTooltip(tip)
       if not tip or not tip.HookScript then return end
@@ -782,6 +833,10 @@ function SPP.VanillaScanner:InstallTooltipHooks()
         local _, link = tooltip.GetItem and tooltip:GetItem() or nil
         local itemId = link and tonumber(link:match("item:(%d+)")) or nil
         if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId) end
+      end)
+      pcall(tip.HookScript, tip, "OnTooltipSetSpell", function(tooltip)
+        local _, spellId = tooltip.GetSpell and tooltip:GetSpell() or nil
+        if spellId then SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId) end
       end)
     end
     hookClassicTooltip(GameTooltip)

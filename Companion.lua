@@ -175,7 +175,7 @@ function SPP.Companion:CreateFrame(parent)
   bg:SetTexture("Interface\\Buttons\\WHITE8X8")
   bg:SetVertexColor(0.012, 0.016, 0.012, 0.97)
 
-  frame.title = label(frame, "Cole Guide", "GameFontNormal")
+  frame.title = label(frame, "Leveling Guide", "GameFontNormal")
   frame.title:SetPoint("TOPLEFT", 14, -14)
   frame.title:SetPoint("TOPRIGHT", -34, -14)
   frame.title:SetJustifyH("LEFT")
@@ -257,10 +257,15 @@ function SPP.Companion:CreateFrame(parent)
     if not ok and message then print("|cff75c94fCole:|r " .. message) end
   end)
 
-  frame.plannerButton = button(frame, "Open Planner", 116, 22)
+  frame.plannerButton = button(frame, "Recalc Route", 116, 22)
   frame.plannerButton:SetPoint("BOTTOMRIGHT", -14, 14)
   frame.plannerButton:SetScript("OnClick", function()
-    if SPP.UI and SPP.UI.Toggle then SPP.UI:Toggle() end
+    local profession, _, rank, maxRank = SPP.Companion:DetectOpenProfession(SPP.Companion.activeMode)
+    if SPP.UI and SPP.UI.CalculateRouteForProfession and profession then
+      SPP.UI:CalculateRouteForProfession(profession, rank, maxRank)
+    elseif SPP.UI and SPP.UI.Toggle then
+      SPP.UI:Toggle()
+    end
   end)
 
   frame:Hide()
@@ -298,7 +303,7 @@ function SPP.Companion:Update()
     frame:SetFrameLevel(self.activeParent:GetFrameLevel() + 10)
   end
 
-  frame.title:SetText(string.format("Cole Guide - %s (%d/%d)", displayName or profession, rank or 0, maxRank or 0))
+  frame.title:SetText(string.format("Leveling Guide - %s (%d/%d)", displayName or profession, rank or 0, maxRank or 0))
 
   local bagCounts = SPP.Inventory:GetBagCounts()
   local step, stepIndex, nextStep, completed = self:GetActiveStep(plan, rank, bagCounts)

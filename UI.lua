@@ -256,10 +256,21 @@ local function positionDropdown(menu, parent, classicX, classicY)
   end
 end
 
+local function formatTooltipCoins(copper)
+  if SPP.FormatCoinText then return SPP:FormatCoinText(copper) end
+  return SPP:FormatMoney(copper)
+end
+
 local function formatSignedMoney(copper)
   if not copper then return "" end
   if copper < 0 then return "-" .. SPP:FormatMoney(-copper) end
   return "+" .. SPP:FormatMoney(copper)
+end
+
+local function formatSignedCoins(copper)
+  if not copper then return "" end
+  if copper < 0 then return "-" .. formatTooltipCoins(-copper) end
+  return "+" .. formatTooltipCoins(copper)
 end
 
 local function setRowRecipe(row, recipe, skill)
@@ -360,13 +371,14 @@ function SPP.UI:CreateRecipeRow(parent, index)
     local priceOptions = { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase }
     local cost = SPP.Price:GetRecipeCost(recipe, priceOptions)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddDoubleLine("Craft cost", SPP:FormatMoney(cost), 0.7, 0.8, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Craft Cost", formatTooltipCoins(cost), 1, 0.82, 0, 1, 1, 1)
     local profit, details = SPP.Price:GetRecipeProfit(recipe, priceOptions)
     if profit and details then
-      GameTooltip:AddDoubleLine("AH value (after 5% cut)", SPP:FormatMoney(details.netRevenue), 0.7, 0.8, 1, 1, 1, 1)
-      local marginText = details.margin and string.format(" (%.0f%%)", details.margin * 100) or ""
-      local r, g, b = profit >= 0 and 0.45 or 1, profit >= 0 and 1 or 0.35, profit >= 0 and 0.45 or 0.25
-      GameTooltip:AddDoubleLine("Net profit", formatSignedMoney(profit) .. marginText, 0.7, 0.8, 1, r, g, b)
+      GameTooltip:AddDoubleLine("Auction Value", formatTooltipCoins(details.grossRevenue), 1, 0.82, 0, 1, 1, 1)
+      GameTooltip:AddDoubleLine("After 5% AH Cut", formatTooltipCoins(details.netRevenue), 1, 0.82, 0, 1, 1, 1)
+      local marginText = details.margin and string.format(" (%s%.0f%%)", profit >= 0 and "+" or "", details.margin * 100) or ""
+      local r, g, b = profit >= 0 and 0.1 or 1, profit >= 0 and 1 or 0.25, profit >= 0 and 0.1 or 0.25
+      GameTooltip:AddDoubleLine("Craft Profit", formatSignedCoins(profit) .. marginText, 1, 0.82, 0, r, g, b)
     end
     local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
       and SPP.Client:GetCharactersKnowingRecipe(recipe[SPP.R.SPELL]) or {}
@@ -525,25 +537,25 @@ function SPP.UI:CreateShoppingRow(parent, index)
       else
         unitPrice, provider = SPP.Price:GetUnitPrice(material.itemId)
       end
-      GameTooltip:AddDoubleLine("Need to buy", "x" .. tostring(material.quantity or 0), 0.7, 0.8, 1, 1, 1, 1)
+      GameTooltip:AddDoubleLine("Need to buy", "x" .. tostring(material.quantity or 0), 1, 0.82, 0, 1, 1, 1)
       if unitPrice then
         local lineCost = unitPrice * (material.quantity or 0)
-        GameTooltip:AddDoubleLine("Unit price", SPP:FormatMoney(unitPrice), 0.7, 0.8, 1, 1, 1, 1)
-        GameTooltip:AddDoubleLine("Total cost", SPP:FormatMoney(lineCost), 0.7, 0.8, 1, 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("Unit Price", formatTooltipCoins(unitPrice), 1, 0.82, 0, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Total Cost", formatTooltipCoins(lineCost), 1, 0.82, 0, 1, 1, 1)
         if provider then
-          GameTooltip:AddDoubleLine("Price source", provider, 0.7, 0.8, 1, 0.85, 0.9, 0.85)
+          GameTooltip:AddDoubleLine("Source", provider, 1, 0.82, 0, 1, 1, 1)
         end
         local routeTotal = SPP.UI.shoppingEstimatedTotal or 0
         if routeTotal > 0 and lineCost > 0 then
           local share = (lineCost / routeTotal) * 100
-          local sr, sg, sb = share >= 25 and 1 or 0.75, share >= 25 and 0.65 or 0.9, share >= 25 and 0.2 or 0.75
-          GameTooltip:AddDoubleLine("Share of shopping cost", string.format("%.0f%%", share), 0.7, 0.8, 1, sr, sg, sb)
+          local sr, sg, sb = share >= 25 and 1 or 1, share >= 25 and 0.82 or 1, share >= 25 and 0.2 or 1
+          GameTooltip:AddDoubleLine("Share of Shopping Cost", string.format("%.0f%%", share), 1, 0.82, 0, sr, sg, sb)
           if share >= 25 and not material.vendor then
             GameTooltip:AddLine("High-cost bottleneck material — consider farming or checking alt banks.", 1, 0.82, 0.2, true)
           end
         end
       else
-        GameTooltip:AddLine("Price missing — scan at the Auction House.", 1, 0.45, 0.25, true)
+        GameTooltip:AddLine("Price missing — scan at the Auction House.", 1, 0.25, 0.25, true)
       end
       local bagCounts = SPP.Inventory and SPP.Inventory.GetBagCounts and SPP.Inventory:GetBagCounts() or {}
       local inBags = bagCounts[material.itemId] or 0
@@ -1831,7 +1843,7 @@ function SPP.UI:UpdateShoppingRows()
   elseif self.plan.priceDiscovery then
     self.shoppingTotal:SetText(string.format("%d prices needed", self.plan.missingPriceCount or #self.shoppingRowsData))
     self.shoppingStatus:SetTextColor(1, 0.82, 0.2)
-    self.shoppingStatus:SetText("Open the Auction House and scan these items. Cole recalculates when the scan finishes.")
+    self.shoppingStatus:SetText("Open the Auction House and scan these items. The route recalculates when the scan finishes.")
   else
     self.shoppingTotal:SetText(string.format(
       "%d materials%s  |  %s",
@@ -1931,6 +1943,35 @@ function SPP.UI:Refresh()
     self:UpdatePlanRows()
     self:UpdateShoppingRows()
   end
+end
+
+function SPP.UI:CalculateRouteForProfession(profession, currentSkill, maxSkill)
+  self:Create()
+  if profession and SPP.Data.professions[profession] then
+    self.profession = profession
+    local choices = SPP.Client:GetProfessionChoices()
+    for _, choice in ipairs(choices) do
+      if choice.value == profession then
+        self:SetDropdownSelection(self.professionMenu, profession, choice.label)
+        break
+      end
+    end
+  end
+  local client = SPP.Client:GetInfo()
+  local fromSkill = tonumber(currentSkill) or self.skill or 1
+  if fromSkill < 1 then fromSkill = 1 end
+  local targetCap = client.maxSkill or (self.expansion == 1 and 300 or 375)
+  if maxSkill and maxSkill > targetCap then targetCap = maxSkill end
+  local toSkill = math.max(fromSkill, targetCap)
+  self.skill = fromSkill
+  if self.fromBox then self.fromBox:SetText(tostring(fromSkill)) end
+  if self.toBox then self.toBox:SetText(tostring(toSkill)) end
+  self:SetMode("planner")
+  self.frame:Show()
+  if self.frame.Raise then self.frame:Raise() end
+  self:BuildPlan()
+  if SPP.Companion and SPP.Companion.Update then SPP.Companion:Update() end
+  return self.plan
 end
 
 function SPP.UI:Toggle()

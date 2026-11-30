@@ -21,10 +21,15 @@ local function constrainLine(fontString, height)
   if fontString.SetMaxLines then fontString:SetMaxLines(1) end
 end
 
+local function formatCoins(copper)
+  if SPP.FormatCoinText then return SPP:FormatCoinText(copper) end
+  return SPP:FormatMoney(copper)
+end
+
 local function formatSignedMoney(copper)
   if not copper then return "" end
-  if copper < 0 then return "-" .. SPP:FormatMoney(-copper) end
-  return "+" .. SPP:FormatMoney(copper)
+  if copper < 0 then return "-" .. formatCoins(-copper) end
+  return "+" .. formatCoins(copper)
 end
 
 function SPP.RecipeOverlay:GetCurrentSkill(mode)
@@ -176,28 +181,28 @@ end
 local function showCostTooltip(region, costSummary, recipeName)
   if not costSummary then return end
   GameTooltip:SetOwner(region, "ANCHOR_TOP")
-  GameTooltip:SetText((recipeName or "Recipe") .. " — Craft cost", 1, 1, 1)
+  GameTooltip:SetText((recipeName or "Recipe") .. " — Craft Cost", 1, 1, 1)
   for _, line in ipairs(costSummary.lines or {}) do
     local left = string.format("%s x%d", line.name, line.quantity)
     if line.lineCost then
-      local prov = line.provider and (" [" .. line.provider .. "]") or ""
-      GameTooltip:AddDoubleLine(left, SPP:FormatMoney(line.lineCost) .. prov, 0.9, 0.9, 0.9, 1, 1, 1)
+      GameTooltip:AddDoubleLine(left, formatCoins(line.lineCost), 1, 1, 1, 1, 1, 1)
     else
-      GameTooltip:AddDoubleLine(left, "No price", 0.9, 0.9, 0.9, 1, 0.35, 0.25)
+      GameTooltip:AddDoubleLine(left, "No price", 1, 1, 1, 1, 0.25, 0.25)
     end
   end
   GameTooltip:AddLine(" ")
   if costSummary.craftCost then
-    GameTooltip:AddDoubleLine("Total craft cost", SPP:FormatMoney(costSummary.craftCost), 0.7, 0.8, 1, 1, 0.82, 0)
+    GameTooltip:AddDoubleLine("Craft Cost", formatCoins(costSummary.craftCost), 1, 0.82, 0, 1, 1, 1)
   elseif costSummary.missingCount > 0 then
-    GameTooltip:AddDoubleLine("Missing prices", tostring(costSummary.missingCount) .. " reagent(s) — scan AH", 1, 0.45, 0.25, 1, 0.82, 0.2)
+    GameTooltip:AddDoubleLine("Missing Prices", tostring(costSummary.missingCount) .. " reagent(s) — scan AH", 1, 0.45, 0.25, 1, 0.82, 0.2)
   end
   local details = costSummary.profitDetails
   if costSummary.profit and details then
-    GameTooltip:AddDoubleLine("AH value (after 5% cut)", SPP:FormatMoney(details.netRevenue), 0.7, 0.8, 1, 1, 1, 1)
-    local marginText = details.margin and string.format(" (%.0f%%)", details.margin * 100) or ""
-    local r, g, b = costSummary.profit >= 0 and 0.45 or 1, costSummary.profit >= 0 and 1 or 0.35, costSummary.profit >= 0 and 0.45 or 0.25
-    GameTooltip:AddDoubleLine("Net profit", formatSignedMoney(costSummary.profit) .. marginText, 0.7, 0.8, 1, r, g, b)
+    GameTooltip:AddDoubleLine("Auction Value", formatCoins(details.grossRevenue), 1, 0.82, 0, 1, 1, 1)
+    GameTooltip:AddDoubleLine("After 5% AH Cut", formatCoins(details.netRevenue), 1, 0.82, 0, 1, 1, 1)
+    local marginText = details.margin and string.format(" (%s%.0f%%)", costSummary.profit >= 0 and "+" or "", details.margin * 100) or ""
+    local r, g, b = costSummary.profit >= 0 and 0.1 or 1, costSummary.profit >= 0 and 1 or 0.25, costSummary.profit >= 0 and 0.1 or 0.25
+    GameTooltip:AddDoubleLine("Craft Profit", formatSignedMoney(costSummary.profit) .. marginText, 1, 0.82, 0, r, g, b)
   end
   GameTooltip:Show()
 end
@@ -418,7 +423,7 @@ function SPP.RecipeOverlay:Update(parent, mode)
   local costSummary = self:ComputeCostSummary(recipe, selected)
   panel.costSummary = costSummary
   if costSummary.craftCost then
-    panel.costText:SetText("Craft cost: |cffffffff" .. SPP:FormatMoney(costSummary.craftCost) .. "|r")
+    panel.costText:SetText("Craft cost: |cffffffff" .. formatCoins(costSummary.craftCost) .. "|r")
   elseif costSummary.missingCount > 0 then
     panel.costText:SetText(string.format("Craft cost: |cffffd34e? (%d missing — scan AH)|r", costSummary.missingCount))
   else
@@ -427,10 +432,10 @@ function SPP.RecipeOverlay:Update(parent, mode)
 
   local details = costSummary.profitDetails
   if costSummary.profit and details then
-    local color = costSummary.profit >= 0 and "|cff75c94f" or "|cffff5544"
-    local margin = details.margin and string.format(" (%.0f%%)", details.margin * 100) or ""
-    panel.profitText:SetText(string.format("AH: %s  |  Profit: %s%s%s|r",
-      SPP:FormatMoney(details.grossRevenue), color, formatSignedMoney(costSummary.profit), margin))
+    local color = costSummary.profit >= 0 and "|cff19ff19" or "|cffff4040"
+    local margin = details.margin and string.format(" (%s%.0f%%)", costSummary.profit >= 0 and "+" or "", details.margin * 100) or ""
+    panel.profitText:SetText(string.format("AH: |cffffffff%s|r  |  Profit: %s%s%s|r",
+      formatCoins(details.grossRevenue), color, formatSignedMoney(costSummary.profit), margin))
   elseif recipe and recipe[SPP.R.OUTPUT] then
     panel.profitText:SetText("AH output price not cached (hover for reagent costs)")
   else
