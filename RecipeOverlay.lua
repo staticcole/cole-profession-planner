@@ -1,5 +1,9 @@
 SPP.RecipeOverlay = SPP.RecipeOverlay or {}
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local COLOR_HEX = {
   orange = "|cffff8000",
   yellow = "|cffffe626",
@@ -129,18 +133,18 @@ function SPP.RecipeOverlay:FormatChanceText(breakdown)
   if not breakdown then return "" end
   local hex = COLOR_HEX[breakdown.color] or "|cffffffff"
   if breakdown.chance >= 0.999 then
-    return hex .. "100% skill-up|r"
+    return hex .. T("100% skill-up") .. "|r"
   elseif breakdown.chance > 0 then
     local pct = math.floor(breakdown.chance * 100 + 0.5)
     return string.format("%s%d%% (~%.1fx)|r", hex, pct, breakdown.expectedCrafts or (1 / breakdown.chance))
   elseif breakdown.color == "locked" then
-    return string.format("%sReq. %d|r", hex, breakdown.learn or 1)
+    return hex .. T("Req. %d", breakdown.learn or 1) .. "|r"
   end
-  return hex .. "0% (gray)|r"
+  return hex .. T("0% (gray)") .. "|r"
 end
 
 function SPP.RecipeOverlay:FormatBreakpointsText(breakdown)
-  if not breakdown then return "Skill range unavailable" end
+  if not breakdown then return T("Skill range unavailable") end
   return string.format("|cffff8000%d|r  |cffffe626%d|r  |cff40e659%d|r  |cff999999%d|r",
     breakdown.orange, breakdown.yellow, breakdown.green, breakdown.gray)
 end
@@ -148,58 +152,59 @@ end
 local function showBarTooltip(region, breakdown, recipeName)
   if not breakdown then return end
   GameTooltip:SetOwner(region, "ANCHOR_TOP")
-  GameTooltip:SetText((recipeName or "Recipe") .. " — Skill-up chance", 1, 1, 1)
-  GameTooltip:AddDoubleLine("Current skill", tostring(breakdown.skill), 0.7, 0.8, 1, 1, 1, 1)
+  GameTooltip:SetText(T("%s — Skill-up chance", recipeName or T("Recipe")), 1, 1, 1)
+  GameTooltip:AddDoubleLine(T("Current skill"), tostring(breakdown.skill), 0.7, 0.8, 1, 1, 1, 1)
   local pctText = breakdown.chance > 0
-    and string.format("%.0f%% (~%.2f crafts / point)", breakdown.chance * 100, breakdown.expectedCrafts or 1)
-    or "0% (no skill-up)"
-  GameTooltip:AddDoubleLine("Chance right now", pctText, 0.7, 0.8, 1, 1, 0.82, 0)
+    and T("%.0f%% (~%.2f crafts / point)", breakdown.chance * 100, breakdown.expectedCrafts or 1)
+    or T("0% (no skill-up)")
+  GameTooltip:AddDoubleLine(T("Chance right now"), pctText, 0.7, 0.8, 1, 1, 0.82, 0)
   GameTooltip:AddLine(" ")
   if breakdown.orangeSpan > 0 then
     GameTooltip:AddDoubleLine(
-      string.format("Orange (100%%): %d - %d", breakdown.orange, breakdown.yellow - 1),
-      string.format("%d pts (%d left)", breakdown.orangeSpan, breakdown.orangeLeft),
+      T("Orange (100%%): %d - %d", breakdown.orange, breakdown.yellow - 1),
+      T("%d pts (%d left)", breakdown.orangeSpan, breakdown.orangeLeft),
       1, 0.5, 0, 1, 1, 1
     )
   end
   if breakdown.yellowSpan > 0 then
     GameTooltip:AddDoubleLine(
-      string.format("Yellow (100%%->50%%): %d - %d", breakdown.yellow, breakdown.green - 1),
-      string.format("%d pts (%d left)", breakdown.yellowSpan, breakdown.yellowLeft),
+      T("Yellow (100%%->50%%): %d - %d", breakdown.yellow, breakdown.green - 1),
+      T("%d pts (%d left)", breakdown.yellowSpan, breakdown.yellowLeft),
       1, 0.9, 0.15, 1, 1, 1
     )
   end
   if breakdown.greenSpan > 0 then
     GameTooltip:AddDoubleLine(
-      string.format("Green (50%%->0%%): %d - %d", breakdown.green, breakdown.gray - 1),
-      string.format("%d pts (%d left)", breakdown.greenSpan, breakdown.greenLeft),
+      T("Green (50%%->0%%): %d - %d", breakdown.green, breakdown.gray - 1),
+      T("%d pts (%d left)", breakdown.greenSpan, breakdown.greenLeft),
       0.25, 0.9, 0.35, 1, 1, 1
     )
   end
-  GameTooltip:AddDoubleLine("Gray (0%):", tostring(breakdown.gray) .. "+", 0.65, 0.65, 0.65, 0.65, 0.65, 0.65)
+  GameTooltip:AddDoubleLine(T("Gray (0%):"), tostring(breakdown.gray) .. "+", 0.65, 0.65, 0.65, 0.65, 0.65, 0.65)
   GameTooltip:Show()
 end
 
 local function showCostTooltip(region, costSummary, recipeName)
   if not costSummary then return end
   GameTooltip:SetOwner(region, "ANCHOR_TOP")
-  GameTooltip:SetText((recipeName or "Recipe") .. " — Craft Cost", 1, 1, 1)
+  GameTooltip:SetText(T("%s — Craft Cost", recipeName or T("Recipe")), 1, 1, 1)
   local hasVendorLine = false
   for _, line in ipairs(costSummary.lines or {}) do
     local isVendor = line.provider and line.provider:find("Vendor", 1, true)
     if isVendor then hasVendorLine = true end
-    local left = string.format("%s x%d%s", line.name, line.quantity, isVendor and (" (" .. line.provider .. ")") or "")
+    local displayProv = isVendor and (SPP.Price and SPP.Price.FormatProviderName and SPP.Price:FormatProviderName(line.provider) or line.provider) or nil
+    local left = string.format("%s x%d%s", line.name, line.quantity, displayProv and (" (" .. displayProv .. ")") or "")
     if line.lineCost then
       GameTooltip:AddDoubleLine(left, formatCoins(line.lineCost), 1, 1, 1, 1, 1, 1)
     else
-      GameTooltip:AddDoubleLine(left, "No price", 1, 1, 1, 1, 0.25, 0.25)
+      GameTooltip:AddDoubleLine(left, T("No price"), 1, 1, 1, 1, 0.25, 0.25)
     end
   end
   GameTooltip:AddLine(" ")
   if costSummary.craftCost then
     local activePct = SPP.Data and SPP.Data.GetVendorDiscountInfo and SPP.Data:GetVendorDiscountInfo() or 0
     local costLabel = (hasVendorLine and activePct > 0)
-      and string.format("Craft Cost (-%d%%)", activePct) or "Craft Cost"
+      and T("Craft Cost (-%d%%)", activePct) or T("Craft Cost")
     GameTooltip:AddDoubleLine(costLabel, formatCoins(costSummary.craftCost), 1, 0.82, 0, 1, 1, 1)
     if hasVendorLine and costSummary.recipe and SPP.Price and SPP.Price.GetRecipeCostWithDiscount then
       local labels, values, seen = {}, {}, {}
@@ -215,22 +220,22 @@ local function showCostTooltip(region, costSummary, recipeName)
       end
       if #labels > 0 then
         GameTooltip:AddDoubleLine(
-          string.format("Craft Cost (%s)", table.concat(labels, " / ")),
+          T("Craft Cost (%s)", table.concat(labels, " / ")),
           table.concat(values, " / "),
           0.8, 0.8, 0.8, 0.9, 0.9, 0.9
         )
       end
     end
   elseif costSummary.missingCount > 0 then
-    GameTooltip:AddDoubleLine("Missing Prices", tostring(costSummary.missingCount) .. " reagent(s) — scan AH", 1, 0.45, 0.25, 1, 0.82, 0.2)
+    GameTooltip:AddDoubleLine(T("Missing Prices"), T("%d reagent(s) — scan AH", costSummary.missingCount), 1, 0.45, 0.25, 1, 0.82, 0.2)
   end
   local details = costSummary.profitDetails
   if costSummary.profit and details then
-    GameTooltip:AddDoubleLine("Auction Value", formatCoins(details.grossRevenue), 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:AddDoubleLine("After 5% AH Cut", formatCoins(details.netRevenue), 1, 0.82, 0, 1, 1, 1)
+    GameTooltip:AddDoubleLine(T("Auction Value"), formatCoins(details.grossRevenue), 1, 0.82, 0, 1, 1, 1)
+    GameTooltip:AddDoubleLine(T("After 5% AH Cut"), formatCoins(details.netRevenue), 1, 0.82, 0, 1, 1, 1)
     local marginText = details.margin and string.format(" (%s%.0f%%)", costSummary.profit >= 0 and "+" or "", details.margin * 100) or ""
     local r, g, b = costSummary.profit >= 0 and 0.1 or 1, costSummary.profit >= 0 and 1 or 0.25, costSummary.profit >= 0 and 0.1 or 0.25
-    GameTooltip:AddDoubleLine("Craft Profit", formatSignedMoney(costSummary.profit) .. marginText, 1, 0.82, 0, r, g, b)
+    GameTooltip:AddDoubleLine(T("Craft Profit"), formatSignedMoney(costSummary.profit) .. marginText, 1, 0.82, 0, r, g, b)
   end
   GameTooltip:Show()
 end
@@ -355,7 +360,7 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
 
   panel.costText = label(costFrame, "", "GameFontNormalSmall")
   panel.costText:SetPoint("TOPLEFT", 0, -3)
-  panel.costText:SetPoint("TOPRIGHT", -82, -3)
+  panel.costText:SetPoint("TOPRIGHT", -102, -3)
   panel.costText:SetJustifyH("LEFT")
   constrainLine(panel.costText, 14)
 
@@ -372,12 +377,12 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   panel.costFrame = costFrame
 
   local searchBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  searchBtn:SetSize(78, 20)
+  searchBtn:SetSize(98, 20)
   searchBtn:SetPoint("TOPRIGHT", costFrame, "TOPRIGHT", 0, 1)
   if searchBtn.SetFrameLevel and panel.GetFrameLevel then
     searchBtn:SetFrameLevel(panel:GetFrameLevel() + 5)
   end
-  searchBtn:SetText("Search AH")
+  searchBtn:SetText(T("Search AH"))
   searchBtn:SetScript("OnClick", function()
     if SPP.VanillaScanner and SPP.VanillaScanner.SearchRecipeReagents then
       local _, msg = SPP.VanillaScanner:SearchRecipeReagents(panel.recipe, panel.selected)
@@ -386,8 +391,8 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   end)
   searchBtn:SetScript("OnEnter", function(btn)
     GameTooltip:SetOwner(btn, "ANCHOR_TOP")
-    GameTooltip:SetText("Search Reagents at Auction House", 1, 1, 1)
-    GameTooltip:AddLine("Searches all non-vendor reagents for this recipe in a single Auction House list.", 1, 0.82, 0, true)
+    GameTooltip:SetText(T("Search Reagents at Auction House"), 1, 1, 1)
+    GameTooltip:AddLine(T("Searches all non-vendor reagents for this recipe in a single Auction House list."), 1, 0.82, 0, true)
     local ids = SPP.VanillaScanner and SPP.VanillaScanner.GetRecipeAuctionReagentIds
       and SPP.VanillaScanner:GetRecipeAuctionReagentIds(panel.recipe, panel.selected) or {}
     if #ids > 0 then
@@ -482,8 +487,9 @@ function SPP.RecipeOverlay:Update(parent, mode)
 
   panel.recipe = recipe
   panel.selected = selected
-  panel.recipeName = (recipe and recipe[SPP.R.NAME]) or (selected and selected.name) or "Recipe"
+  panel.recipeName = (recipe and SPP.Data:GetRecipeName(recipe)) or (selected and selected.name) or T("Recipe")
   if panel.searchButton then
+    panel.searchButton:SetText(T("Search AH"))
     local ahReagents = SPP.VanillaScanner and SPP.VanillaScanner.GetRecipeAuctionReagentIds
       and SPP.VanillaScanner:GetRecipeAuctionReagentIds(recipe, selected) or {}
     panel.searchButton:SetEnabled(#ahReagents > 0)
@@ -510,27 +516,34 @@ function SPP.RecipeOverlay:Update(parent, mode)
   local costSummary = self:ComputeCostSummary(recipe, selected)
   panel.costSummary = costSummary
   if costSummary.craftCost then
-    panel.costText:SetText("Craft cost: |cffffffff" .. formatCoins(costSummary.craftCost) .. "|r")
+    panel.costText:SetText(T("Craft cost: |cffffffff%s|r", formatCoins(costSummary.craftCost)))
   elseif costSummary.missingCount > 0 then
-    panel.costText:SetText(string.format("Craft cost: |cffffd34e? (%d missing — scan AH)|r", costSummary.missingCount))
+    panel.costText:SetText(T("Craft cost: |cffffd34e? (%d missing — scan AH)|r", costSummary.missingCount))
   else
-    panel.costText:SetText("Craft cost: |cff999999n/a|r")
+    panel.costText:SetText(T("Craft cost: |cff999999n/a|r"))
   end
 
   local details = costSummary.profitDetails
   if costSummary.profit and details then
     local color = costSummary.profit >= 0 and "|cff19ff19" or "|cffff4040"
     local margin = details.margin and string.format(" (%s%.0f%%)", costSummary.profit >= 0 and "+" or "", details.margin * 100) or ""
-    panel.profitText:SetText(string.format("AH: |cffffffff%s|r  |  Profit: %s%s%s|r",
+    panel.profitText:SetText(T("AH: |cffffffff%s|r  |  Profit: %s%s%s|r",
       formatCoins(details.grossRevenue), color, formatSignedMoney(costSummary.profit), margin))
   elseif recipe and recipe[SPP.R.OUTPUT] then
-    panel.profitText:SetText("AH output price not cached (hover for reagent costs)")
+    panel.profitText:SetText(T("AH output price not cached (hover for reagent costs)"))
   else
-    panel.profitText:SetText("Hover bar or cost for full breakdown")
+    panel.profitText:SetText(T("Hover bar or cost for full breakdown"))
   end
 
   panel:Show()
   return true
+end
+
+function SPP.RecipeOverlay:ApplyLocale()
+  for _, panel in pairs(self.panels or {}) do
+    if panel.searchButton then panel.searchButton:SetText(T("Search AH")) end
+  end
+  if self.activeParent then self:Update(self.activeParent, self.activeMode) end
 end
 
 function SPP.RecipeOverlay:InstallHooks()

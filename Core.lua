@@ -1,6 +1,10 @@
 local ADDON_NAME = ...
 local addon = CreateFrame("Frame")
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function safeRegisterEvent(frame, eventName)
   if frame and frame.RegisterEvent then
     pcall(frame.RegisterEvent, frame, eventName)
@@ -107,9 +111,12 @@ local function slashCommand(message)
     end
     ColeProfessionPlannerDB.manualPrices[itemId] = nil
     SPP.Price:ClearCache()
-    print("|cff75c94fCole:|r cleared manual price for " .. SPP.Data:GetItemName(itemId) .. " (" .. itemId .. ")")
+    print("|cff75c94fCole:|r " .. T("cleared manual price for %s (%d)", SPP.Data:GetItemName(itemId), itemId))
   elseif command == "minimap" then
     SPP.Minimap:Show()
+  elseif command == "lang" or command == "language" or command == "locale" then
+    local _, resultMessage = SPP.Locale:SetLanguage(rest)
+    print("|cff75c94fCole:|r " .. resultMessage)
   elseif command == "list" or command == "craftlist" then
     local action = rest:lower()
     if action == "clear" then
@@ -144,34 +151,35 @@ local function slashCommand(message)
     if SPP.UI.frame then
       SPP.UI.phase = info.phase
       if SPP.UI.phaseMenu then
-        SPP.UI:SetDropdownSelection(SPP.UI.phaseMenu, info.phase, "Phase " .. info.phase .. (phaseArg == "auto" and " (auto)" or ""))
+        local phaseText = phaseArg == "auto" and T("Phase %d (auto)", info.phase) or T("Phase %d", info.phase)
+        SPP.UI:SetDropdownSelection(SPP.UI.phaseMenu, info.phase, phaseText)
       end
       SPP.UI:Refresh()
     end
-    print("|cff75c94fCole:|r phase " .. info.phase .. " (" .. info.phaseBasis .. ")")
+    print("|cff75c94fCole:|r " .. T("Phase %d", info.phase) .. " (" .. info.phaseBasis .. ")")
   elseif command == "fullscan" then
     local _, resultMessage = SPP.VanillaScanner:StartFullScan()
-    print("|cff75c94fCole:|r " .. (resultMessage or "Full AH scan started"))
+    print("|cff75c94fCole:|r " .. (resultMessage or T("Full AH scan started")))
   elseif command == "tooltips" then
     local nextState = not SPP.VanillaScanner:IsTooltipEnabled()
     ColeProfessionPlannerDB.showTooltipPrices = nextState
-    print("|cff75c94fCole:|r AH item tooltip prices " .. (nextState and "enabled." or "disabled."))
+    print("|cff75c94fCole:|r " .. T(nextState and "AH item tooltip prices enabled." or "AH item tooltip prices disabled."))
   elseif command == "discount" then
     local val = rest:lower()
     if val == "auto" or val == "clear" then
       ColeProfessionPlannerDB.vendorDiscount = nil
       SPP.Price:ClearCache()
       local pct = SPP.Data:GetVendorDiscountInfo()
-      print(string.format("|cff75c94fCole:|r vendor discount set to auto (-%d%%).", pct))
+      print("|cff75c94fCole:|r " .. T("vendor discount set to auto (-%d%%).", pct))
     else
       local pct = tonumber(val)
       if pct and (pct == 0 or pct == 5 or pct == 10 or pct == 15 or pct == 20) then
         ColeProfessionPlannerDB.vendorDiscount = pct
         SPP.Price:ClearCache()
-        print(string.format("|cff75c94fCole:|r vendor discount set to -%d%%.", pct))
+        print("|cff75c94fCole:|r " .. T("vendor discount set to -%d%%.", pct))
       else
         local active = SPP.Data:GetVendorDiscountInfo()
-        print(string.format("|cff75c94fCole:|r current vendor discount: -%d%%. Usage: /cole discount <auto|0|5|10|15|20>", active))
+        print("|cff75c94fCole:|r " .. T("current vendor discount: -%d%%. Usage: /cole discount <auto|0|5|10|15|20>", active))
       end
     end
     if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
@@ -179,23 +187,23 @@ local function slashCommand(message)
   elseif command == "scan" then
     local action = rest:lower()
     if action == "stop" or action == "cancel" then
-      local _, resultMessage = SPP.VanillaScanner:Cancel("stopped by user")
+      local _, resultMessage = SPP.VanillaScanner:Cancel(T("stopped by user"))
       print("|cff75c94fCole:|r " .. resultMessage)
       return
     end
     SPP.UI:Create()
     local refreshPlan, buildMessage = SPP.UI:BuildFullRefreshPlan()
     if not refreshPlan then
-      print("|cff75c94fCole:|r " .. (buildMessage or "Unable to build scan list"))
+      print("|cff75c94fCole:|r " .. (buildMessage or T("Unable to build scan list")))
       return
     end
     local scanPlan = SPP.Auctionator:GetRefreshPlan(refreshPlan)
     scanPlan.preferVanillaScanner = true
     local _, resultMessage = SPP.Auctionator:Search(scanPlan)
-    print("|cff75c94fCole:|r " .. (resultMessage or "Blizzard AH scan started"))
+    print("|cff75c94fCole:|r " .. (resultMessage or T("Blizzard AH scan started")))
   elseif command == "guide" then
     local enabled = SPP.Companion:SetEnabled(not SPP.Companion:IsEnabled())
-    print("|cff75c94fCole:|r docked profession guide " .. (enabled and "enabled." or "hidden."))
+    print("|cff75c94fCole:|r " .. T(enabled and "docked profession guide enabled." or "docked profession guide hidden."))
   elseif command == "who" or command == "crafters" then
     local query = rest:lower()
     if query == "" then
@@ -207,22 +215,26 @@ local function slashCommand(message)
     for profession, recipes in pairs(SPP.Data.professions) do
       for _, recipe in ipairs(recipes) do
         local spellId = recipe[SPP.R.SPELL]
-        if (numericSpell and spellId == numericSpell) or recipe[SPP.R.NAME]:lower():find(query, 1, true) then
+        local recipeName = SPP.Data:GetRecipeName(recipe)
+        if (numericSpell and spellId == numericSpell)
+          or recipe[SPP.R.NAME]:lower():find(query, 1, true)
+          or recipeName:lower():find(query, 1, true) then
           local crafters = SPP.Client:GetCharactersKnowingRecipe(spellId)
           if #crafters > 0 then
             matches = matches + 1
             if matches <= 10 then
+              local profLabel = SPP.Client:GetProfessionDisplayName(profession)
               print(string.format("|cff75c94fCole:|r %s (%s) -> %s",
-                recipe[SPP.R.NAME], profession, table.concat(crafters, ", ")))
+                recipeName, profLabel, table.concat(crafters, ", ")))
             end
           end
         end
       end
     end
     if matches == 0 then
-      print("|cff75c94fCole:|r no recorded character knows a recipe matching '" .. rest .. "'.")
+      print("|cff75c94fCole:|r " .. T("no recorded character knows a recipe matching '%s'.", rest))
     elseif matches > 10 then
-      print(string.format("|cff75c94fCole:|r ...and %d more matching recipes.", matches - 10))
+      print("|cff75c94fCole:|r " .. T("...and %d more matching recipes.", matches - 10))
     end
   elseif command == "buy" then
     local ok, msg
@@ -233,37 +245,38 @@ local function slashCommand(message)
       if recipe or selected then
         ok, msg = SPP.VanillaScanner:SearchRecipeReagents(recipe, selected)
       else
-        ok, msg = false, "Craft List is empty and no profession recipe is selected"
+        ok, msg = false, T("Craft List is empty and no profession recipe is selected")
       end
     else
-      ok, msg = false, "Craft List is empty"
+      ok, msg = false, T("Craft List is empty")
     end
-    print("|cff75c94fCole:|r " .. (msg or (ok and "Searching Auction House" or "Unable to search")))
+    print("|cff75c94fCole:|r " .. (msg or T(ok and "Searching Auction House" or "Unable to search")))
   elseif command == "lf" then
     local text, err = SPP.CraftList:BuildLFMessage()
     if not text then
-      print("|cff75c94fCole:|r " .. (err or "Add recipes to Cole Craft List first"))
+      print("|cff75c94fCole:|r " .. (err or T("Add recipes to Cole Craft List first")))
       return
     end
     SPP.CraftList:ShowCopyDialog(text)
     print("|cff75c94fCole:|r " .. text)
   elseif command == "help" or command == "?" then
-    print("|cff75c94fCole Profession Planner commands:|r")
-    print("  /cole  - open or close the planner")
-    print("  /cole guide  - toggle docked profession mini-guide")
-    print("  /cole who <recipe>  - show which recorded characters can craft a recipe")
-    print("  /cole buy  - batch-search Craft List or selected recipe reagents at the AH")
-    print("  /cole lf  - build copyable LF crafter message from Cole Craft List")
-    print("  /cole fullscan  - scan the entire Auction House (no Auctionator needed)")
-    print("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)")
-    print("  /cole tooltips  - toggle item & recipe tooltip prices")
-    print("  /cole discount <auto|0|5|10|15|20>  - set or auto-detect vendor discount")
-    print("  /cole list [search|clear]  - manage, search, or clear Cole Craft List")
-    print("  /cole phase <1-6|auto>  - override or restore content phase")
-    print("  /cole price <itemId> <12g34s56c>  - set manual unit price")
-    print("  /cole clearprice <itemId>  - clear manual unit price")
-    print("  /cole pricecheck <itemId>  - inspect Blizzard AH, Auctionator, and TSM prices")
-    print("  /cole minimap  - restore hidden minimap icon")
+    print("|cff75c94f" .. T("Cole Profession Planner commands:") .. "|r")
+    print(T("  /cole  - open or close the planner"))
+    print(T("  /cole lang <auto|en|ru>  - switch interface language"))
+    print(T("  /cole guide  - toggle docked profession mini-guide"))
+    print(T("  /cole who <recipe>  - show which recorded characters can craft a recipe"))
+    print(T("  /cole buy  - batch-search Craft List or selected recipe reagents at the AH"))
+    print(T("  /cole lf  - build copyable LF crafter message from Cole Craft List"))
+    print(T("  /cole fullscan  - scan the entire Auction House (no Auctionator needed)"))
+    print(T("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)"))
+    print(T("  /cole tooltips  - toggle item & recipe tooltip prices"))
+    print(T("  /cole discount <auto|0|5|10|15|20>  - set or auto-detect vendor discount"))
+    print(T("  /cole list [search|clear]  - manage, search, or clear Cole Craft List"))
+    print(T("  /cole phase <1-6|auto>  - override or restore content phase"))
+    print(T("  /cole price <itemId> <12g34s56c>  - set manual unit price"))
+    print(T("  /cole clearprice <itemId>  - clear manual unit price"))
+    print(T("  /cole pricecheck <itemId>  - inspect Blizzard AH, Auctionator, and TSM prices"))
+    print(T("  /cole minimap  - restore hidden minimap icon"))
   else
     SPP.UI:Toggle()
   end
@@ -293,13 +306,22 @@ local function positionProfessionButton(tradeSkillParent, closeButton)
     local routeBtn = SPP.professionRouteButtons and SPP.professionRouteButtons[tradeSkillParent]
     if routeBtn then
       routeBtn:ClearAllPoints()
-      routeBtn:SetPoint("RIGHT", control, "LEFT", -116, 0)
+      routeBtn:SetPoint("RIGHT", control, "LEFT", -132, 0)
       routeBtn:SetFrameLevel(elevatedLevel + 2)
     end
   else
     control:ClearAllPoints()
     control:SetPoint("TOPRIGHT", tradeSkillParent, "TOPRIGHT", -58, -10)
     control:SetFrameLevel(elevatedLevel)
+  end
+end
+
+function SPP:RefreshProfessionToolbars()
+  for _, control in pairs(self.professionButtons or {}) do
+    control:SetText(T("Planner"))
+  end
+  for _, routeBtn in pairs(self.professionRouteButtons or {}) do
+    routeBtn:SetText(T("Plan Route"))
   end
 end
 
@@ -318,7 +340,7 @@ local function addProfessionButton(tradeSkillParent, closeButton, mode)
 
   local toolbar = CreateFrame("Frame", nil, tradeSkillParent,
     BackdropTemplateMixin and "BackdropTemplate" or nil)
-  toolbar:SetSize(304, 30)
+  toolbar:SetSize(344, 30)
   if toolbar.SetBackdrop then
     toolbar:SetBackdrop({
       bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -336,21 +358,21 @@ local function addProfessionButton(tradeSkillParent, closeButton, mode)
   SPP.professionToolbars[tradeSkillParent] = toolbar
 
   local control = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
-  control:SetSize(64, 22)
-  control:SetText("Planner")
+  control:SetSize(92, 22)
+  control:SetText(T("Planner"))
   control:SetScript("OnClick", function() SPP.UI:Toggle() end)
   control:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText("Open Profession Planner", 1, 1, 1)
-    GameTooltip:AddLine("Opens the full leveling planner, recipe library, and shopping list.", 1, 0.82, 0, true)
+    GameTooltip:SetText(T("Open Profession Planner"), 1, 1, 1)
+    GameTooltip:AddLine(T("Opens the full leveling planner, recipe library, and shopping list."), 1, 0.82, 0, true)
     GameTooltip:Show()
   end)
   control:SetScript("OnLeave", function() GameTooltip:Hide() end)
   SPP.professionButtons[tradeSkillParent] = control
 
   local routeBtn = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
-  routeBtn:SetSize(86, 22)
-  routeBtn:SetText("Plan Route")
+  routeBtn:SetSize(82, 22)
+  routeBtn:SetText(T("Plan Route"))
   routeBtn.mode = mode or "trade"
   routeBtn:SetScript("OnClick", function(btn)
     local profession, _, rank, maxRank = SPP.Companion and SPP.Companion.DetectOpenProfession
@@ -361,8 +383,8 @@ local function addProfessionButton(tradeSkillParent, closeButton, mode)
   end)
   routeBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText("Calculate Leveling Route", 1, 1, 1)
-    GameTooltip:AddLine("Calculates the cheapest leveling path for this profession from your current skill to max level.", 1, 0.82, 0, true)
+    GameTooltip:SetText(T("Calculate Leveling Route"), 1, 1, 1)
+    GameTooltip:AddLine(T("Calculates the cheapest leveling path for this profession from your current skill to max level."), 1, 0.82, 0, true)
     GameTooltip:Show()
   end)
   routeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)

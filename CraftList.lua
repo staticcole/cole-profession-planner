@@ -4,6 +4,10 @@ local LIST_NAME = "Cole Craft List"
 local STORE_VERSION = 1
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function queue()
   ColeProfessionPlannerDB.craftShopping = ColeProfessionPlannerDB.craftShopping or {}
   return ColeProfessionPlannerDB.craftShopping
@@ -164,8 +168,8 @@ function SPP.CraftList:RebuildShopping()
 end
 
 function SPP.CraftList:AddRecipe(recipe, mode)
-  if not recipe or not recipe.name then return false, "Select a recipe with reagents first" end
-  if not recipe.reagents or #recipe.reagents == 0 then return false, recipe.name .. " has no purchasable reagents" end
+  if not recipe or not recipe.name then return false, T("Select a recipe with reagents first") end
+  if not recipe.reagents or #recipe.reagents == 0 then return false, T("%s has no purchasable reagents", recipe.name) end
   local recipes = self:GetRecipes()
   local key = recipeKey(recipe, mode)
   local entry
@@ -249,7 +253,7 @@ function SPP.CraftList:AddSelected(mode)
   local ok, entryOrMessage = self:AddRecipe(recipe, mode)
   if not ok then return false, entryOrMessage end
   local itemCount = self:GetStats()
-  return true, string.format("Added %s x%d to %s (%d materials)", recipe.name, recipe.crafts, LIST_NAME, itemCount)
+  return true, T("Added %s x%d to %s (%d materials)", recipe.name, recipe.crafts, T("Craft List"), itemCount)
 end
 
 function SPP.CraftList:Clear()
@@ -261,7 +265,7 @@ function SPP.CraftList:Clear()
   if api and api.CreateShoppingList then pcall(api.CreateShoppingList, "ColeProfessionPlanner", LIST_NAME, {}) end
   self:UpdateButtons()
   self:UpdateManager()
-  return true, LIST_NAME .. " cleared"
+  return true, T("%s cleared", LIST_NAME)
 end
 
 function SPP.CraftList:GetPlan()
@@ -301,14 +305,14 @@ end
 
 function SPP.CraftList:BuildLFMessage()
   local recipes = self:GetRecipes()
-  if #recipes == 0 then return nil, LIST_NAME .. " is empty" end
+  if #recipes == 0 then return nil, T("%s is empty", LIST_NAME) end
   local parts = {}
   for _, recipe in ipairs(recipes) do
     local crafts = math.max(1, math.floor(tonumber(recipe.crafts) or 1))
     local suffix = crafts > 1 and (" x" .. crafts) or ""
-    table.insert(parts, "[" .. (recipe.name or "Recipe") .. "]" .. suffix)
+    table.insert(parts, "[" .. (recipe.name or T("Recipe")) .. "]" .. suffix)
   end
-  return "LF crafter: " .. table.concat(parts, ", ") .. " — have mats, tipping!"
+  return T("LF crafter: %s — have mats, tipping!", table.concat(parts, ", "))
 end
 
 function SPP.CraftList:ShowCopyDialog(text)
@@ -327,7 +331,8 @@ function SPP.CraftList:ShowCopyDialog(text)
       insets = { left = 6, right = 6, top = 6, bottom = 6 }
     })
     dialog:SetBackdropColor(0.025, 0.03, 0.025, 1)
-    dialog.title = managerLabel(dialog, "Press Ctrl+C to copy for Trade / LFG chat", "GameFontNormal")
+    dialog.title = dialog:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    dialog.title:SetText(T("Press Ctrl+C to copy for Trade / LFG chat"))
     dialog.title:SetPoint("TOPLEFT", 16, -16)
     local close = CreateFrame("Button", nil, dialog, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -4, -4)
@@ -342,6 +347,9 @@ function SPP.CraftList:ShowCopyDialog(text)
     self.copyFrame = dialog
     if UISpecialFrames then table.insert(UISpecialFrames, "ColeProfessionPlannerCopyFrame") end
   end
+  if self.copyFrame.title then
+    self.copyFrame.title:SetText(T("Press Ctrl+C to copy for Trade / LFG chat"))
+  end
   self.copyFrame.box:SetText(text or "")
   self.copyFrame:Show()
   if self.copyFrame.Raise then self.copyFrame:Raise() end
@@ -352,17 +360,17 @@ end
 
 function SPP.CraftList:OpenAtAuctionHouse()
   local itemCount = self:GetStats()
-  if itemCount == 0 then return false, LIST_NAME .. " is empty" end
-  if not SPP.Auctionator:IsAuctionHouseOpen() then return false, "Open the Auction House first" end
+  if itemCount == 0 then return false, T("%s is empty", LIST_NAME) end
+  if not SPP.Auctionator:IsAuctionHouseOpen() then return false, T("Open the Auction House first") end
   local plan = self:GetPlan()
   local rows = SPP.Auctionator:GetShoppingRows(plan, true)
-  if #rows == 0 then return false, "Everything on the list is already owned or sold by vendors" end
+  if #rows == 0 then return false, T("Everything on the list is already owned or sold by vendors") end
   local hasAuctionator = SPP.Auctionator.HasAuctionatorSearch and SPP.Auctionator:HasAuctionatorSearch()
   if not hasAuctionator and SPP.VanillaScanner and SPP.VanillaScanner.HasBatchItemKeySearch
     and SPP.VanillaScanner:HasBatchItemKeySearch() then
     local itemIds = {}
     for _, row in ipairs(rows) do table.insert(itemIds, row.itemId) end
-    return SPP.VanillaScanner:SearchItemKeys(itemIds, "Craft List")
+    return SPP.VanillaScanner:SearchItemKeys(itemIds, T("Craft List"))
   end
   if hasAuctionator then
     local created, createMessage = SPP.Auctionator:CreateList(plan, LIST_NAME)
@@ -372,10 +380,10 @@ function SPP.CraftList:OpenAtAuctionHouse()
   local recipeCount = self:GetRecipeStats()
   if not searched then return false, searchMessage end
   if hasAuctionator then
-    return true, string.format("Opened %s in Auctionator (%d recipes, %d auction materials)",
+    return true, T("Opened %s in Auctionator (%d recipes, %d auction materials)",
       LIST_NAME, recipeCount, #rows)
   end
-  return true, string.format("Scanning %s via Blizzard AH (%d recipes, %d auction materials)",
+  return true, T("Scanning %s via Blizzard AH (%d recipes, %d auction materials)",
     LIST_NAME, recipeCount, #rows)
 end
 
@@ -412,7 +420,7 @@ local function recipeMaterialsText(recipe)
       table.insert(parts, string.format("%s x%d", name, (reagent.quantity or 0) * (recipe.crafts or 0)))
     end
   end
-  if #(recipe.reagents or {}) > 3 then table.insert(parts, "+" .. (#recipe.reagents - 3) .. " more") end
+  if #(recipe.reagents or {}) > 3 then table.insert(parts, T("+%d more", #recipe.reagents - 3)) end
   return table.concat(parts, ", ")
 end
 
@@ -426,9 +434,9 @@ function SPP.CraftList:GetManagerEntries()
       unitCount = unitCount + quantity
     end
     table.insert(result, {
-      key = "legacy", legacy = true, name = "Previous material list",
+      key = "legacy", legacy = true, name = T("Previous material list"),
       crafts = unitCount, icon = UNKNOWN_ICON,
-      details = string.format("%d materials retained from the previous addon version", itemCount)
+      details = T("%d materials retained from the previous addon version", itemCount)
     })
   end
   return result
@@ -482,7 +490,7 @@ function SPP.CraftList:CreateManager()
   emblem:SetPoint("TOPLEFT", 18, -17)
   emblem:SetTexture("Interface\\AddOns\\ColeProfessionPlanner\\Media\\ColeIcon.tga")
 
-  frame.title = managerLabel(frame, "Craft List", "GameFontNormalLarge")
+  frame.title = managerLabel(frame, T("Craft List"), "GameFontNormalLarge")
   frame.title:SetPoint("LEFT", emblem, "RIGHT", 8, 0)
   frame.summary = managerLabel(frame, "", "GameFontHighlightSmall")
   frame.summary:SetPoint("TOPLEFT", 20, -50)
@@ -491,12 +499,12 @@ function SPP.CraftList:CreateManager()
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -5, -5)
 
-  local recipeHeader = managerLabel(frame, "Recipe and required materials", "GameFontNormalSmall")
-  recipeHeader:SetPoint("TOPLEFT", 62, -72)
-  local craftsHeader = managerLabel(frame, "Crafts", "GameFontNormalSmall")
-  craftsHeader:SetPoint("TOPRIGHT", -125, -72)
-  craftsHeader:SetWidth(100)
-  craftsHeader:SetJustifyH("CENTER")
+  frame.recipeHeader = managerLabel(frame, T("Recipe and required materials"), "GameFontNormalSmall")
+  frame.recipeHeader:SetPoint("TOPLEFT", 62, -72)
+  frame.craftsHeader = managerLabel(frame, T("Crafts"), "GameFontNormalSmall")
+  frame.craftsHeader:SetPoint("TOPRIGHT", -125, -72)
+  frame.craftsHeader:SetWidth(100)
+  frame.craftsHeader:SetJustifyH("CENTER")
 
   frame.rows = {}
   for index = 1, 7 do
@@ -535,7 +543,7 @@ function SPP.CraftList:CreateManager()
         GameTooltip:AddLine(self.entry.details or "", 0.8, 0.8, 0.8, true)
       else
         local crafts = self.entry.crafts or 1
-        GameTooltip:AddDoubleLine("Crafts", "x" .. crafts, 0.7, 0.8, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine(T("Crafts"), "x" .. crafts, 0.7, 0.8, 1, 1, 1, 1)
         GameTooltip:AddLine(" ")
         for _, reagent in ipairs(self.entry.reagents or {}) do
           local reagentName = reagent.name or SPP.Data:GetItemName(reagent.itemId)
@@ -553,7 +561,7 @@ function SPP.CraftList:CreateManager()
     row.quantity:SetJustifyH("CENTER")
     row.plus = managerButton(row, "+", 26)
     row.plus:SetPoint("RIGHT", -92, 0)
-    row.remove = managerButton(row, "Remove", 76)
+    row.remove = managerButton(row, T("Remove"), 76)
     row.remove:SetPoint("RIGHT", -5, 0)
     row.minus:SetScript("OnClick", function()
       if row.entry and not row.entry.legacy then SPP.CraftList:AdjustRecipe(row.entry.key, -1) end
@@ -570,30 +578,30 @@ function SPP.CraftList:CreateManager()
     table.insert(frame.rows, row)
   end
 
-  frame.add = managerButton(frame, "Add selected", 112)
+  frame.add = managerButton(frame, T("Add selected"), 112)
   frame.add:SetPoint("BOTTOMLEFT", 20, 18)
   frame.add:SetScript("OnClick", function()
     local ok, message = SPP.CraftList:AddSelected(SPP.CraftList.activeProfessionMode or "trade")
-    frame.status:SetText(message or (ok and "Recipe added" or "Select a recipe in the profession window"))
+    frame.status:SetText(message or T(ok and "Recipe added" or "Select a recipe in the profession window"))
   end)
-  frame.lf = managerButton(frame, "LF Craft", 76)
+  frame.lf = managerButton(frame, T("LF Craft"), 84)
   frame.lf:SetPoint("LEFT", frame.add, "RIGHT", 6, 0)
   frame.lf:SetScript("OnClick", function()
     local text, err = SPP.CraftList:BuildLFMessage()
     if not text then
-      frame.status:SetText(err or "Add recipes first")
+      frame.status:SetText(err or T("Add recipes first"))
       return
     end
     SPP.CraftList:ShowCopyDialog(text)
-    frame.status:SetText("Ready to copy for Trade / LFG")
+    frame.status:SetText(T("Ready to copy for Trade / LFG"))
   end)
-  frame.clear = managerButton(frame, "Clear", 64)
+  frame.clear = managerButton(frame, T("Clear"), 76)
   frame.clear:SetPoint("LEFT", frame.lf, "RIGHT", 6, 0)
   frame.clear:SetScript("OnClick", function()
     local _, message = SPP.CraftList:Clear()
     frame.status:SetText(message)
   end)
-  frame.search = managerButton(frame, "Search at AH", 122)
+  frame.search = managerButton(frame, T("Search at AH"), 122)
   frame.search:SetPoint("BOTTOMRIGHT", -20, 18)
   frame.search:SetScript("OnClick", function()
     local _, message = SPP.CraftList:OpenAtAuctionHouse()
@@ -630,7 +638,7 @@ function SPP.CraftList:UpdateManager()
       row.icon:SetTexture(entry.icon or UNKNOWN_ICON)
       row.name:SetText(entry.name)
       row.details:SetText(entry.details or recipeMaterialsText(entry))
-      row.quantity:SetText(entry.legacy and (entry.crafts .. " items") or ("x" .. entry.crafts))
+      row.quantity:SetText(entry.legacy and T("%d items", entry.crafts) or ("x" .. entry.crafts))
       row.minus:SetShown(not entry.legacy)
       row.plus:SetShown(not entry.legacy)
       row:Show()
@@ -642,9 +650,9 @@ function SPP.CraftList:UpdateManager()
   local materialCount, unitCount = self:GetStats()
   local estCost, missingPrices = self:GetEstimatedCost()
   local costSuffix = estCost > 0
-    and (" | Est: " .. (SPP.FormatCoinText and SPP:FormatCoinText(estCost) or SPP:FormatMoney(estCost)) .. (missingPrices > 0 and "+" or ""))
+    and T(" | Est: %s%s", SPP.FormatCoinText and SPP:FormatCoinText(estCost) or SPP:FormatMoney(estCost), missingPrices > 0 and "+" or "")
     or ""
-  frame.summary:SetText(string.format("%d recipes | %d crafts | %d mats (%d)%s%s",
+  frame.summary:SetText(T("%d recipes | %d crafts | %d mats (%d)%s%s",
     recipeCount, craftCount, materialCount, unitCount, costSuffix,
     maxOffset > 0 and string.format(" | %d-%d/%d", self.managerOffset + 1,
       math.min(#entries, self.managerOffset + #frame.rows), #entries) or ""))
@@ -668,17 +676,17 @@ local function addQueueTooltip(control, title, canClear)
   GameTooltip:SetText(title)
   local rows = SPP.Auctionator:GetShoppingRows(SPP.CraftList:GetPlan())
   if #rows == 0 then
-    GameTooltip:AddLine("The list is empty or already covered by bags and bank.", 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine(T("The list is empty or already covered by bags and bank."), 0.8, 0.8, 0.8, true)
   else
     for index = 1, math.min(8, #rows) do
       local row = rows[index]
       GameTooltip:AddDoubleLine(row.name, "x" .. row.quantity, 1, 1, 1, 1, 0.82, 0)
     end
-    if #rows > 8 then GameTooltip:AddLine(string.format("...and %d more", #rows - 8), 0.8, 0.8, 0.8) end
+    if #rows > 8 then GameTooltip:AddLine(T("...and %d more", #rows - 8), 0.8, 0.8, 0.8) end
   end
   if canClear then
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Shift-right click to clear the list.", 1, 0.45, 0.25)
+    GameTooltip:AddLine(T("Shift-right click to clear the list."), 1, 0.45, 0.25)
   end
   GameTooltip:Show()
 end
@@ -720,9 +728,9 @@ function SPP.CraftList:AttachProfessionButton(parent, mode)
   if not self.professionButtons[parent] then
     local host = (SPP.professionToolbars and SPP.professionToolbars[parent]) or parent
     local control = CreateFrame("Button", nil, host, "UIPanelButtonTemplate")
-    control:SetSize(108, 22)
+    control:SetSize(124, 22)
     control:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    control:SetText("+ Craft List (0)")
+    control:SetText(T("+ Craft List (%d)", 0))
     control.mode = mode
     control:SetScript("OnClick", function(button, mouseButton)
       if mouseButton == "RightButton" then
@@ -730,13 +738,13 @@ function SPP.CraftList:AttachProfessionButton(parent, mode)
         return
       end
       local ok, message = SPP.CraftList:AddSelected(button.mode)
-      print("|cff75c94fCole:|r " .. (message or (ok and "Recipe added" or "Unable to add recipe")))
+      print("|cff75c94fCole:|r " .. (message or T(ok and "Recipe added" or "Unable to add recipe")))
     end)
     control:SetScript("OnEnter", function(button)
       local recipe = SPP.CraftList:GetSelected(button.mode)
-      addQueueTooltip(button, recipe and ("Add to Craft List: " .. recipe.name) or "Craft List", false)
-      GameTooltip:AddLine("Left click: add the selected recipe", 0.45, 1, 0.45)
-      GameTooltip:AddLine("Right click: manage Craft List", 0.6, 0.8, 1)
+      addQueueTooltip(button, recipe and T("Add to Craft List: %s", recipe.name) or T("Craft List"), false)
+      GameTooltip:AddLine(T("Left click: add the selected recipe"), 0.45, 1, 0.45)
+      GameTooltip:AddLine(T("Right click: manage Craft List"), 0.6, 0.8, 1)
       GameTooltip:Show()
     end)
     control:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -752,9 +760,9 @@ function SPP.CraftList:UpdateFullScanButton(scanning, count, detailText)
   local btn = self.auctionFullScanButton
   if not btn then return end
   if scanning then
-    btn:SetText(string.format("Stop (%d)", count or 0))
+    btn:SetText(T("Stop (%d)", count or 0))
   else
-    btn:SetText("Scan Full AH")
+    btn:SetText(T("Scan Full AH"))
   end
 end
 
@@ -770,7 +778,7 @@ function SPP.CraftList:AttachAuctionButton()
 
     local toolbar = CreateFrame("Frame", "ColeProfessionPlannerAuctionBar", parent,
       BackdropTemplateMixin and "BackdropTemplate" or nil)
-    toolbar:SetSize(348, 30)
+    toolbar:SetSize(366, 30)
     toolbar:ClearAllPoints()
     toolbar:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", -4, 2)
     toolbar:SetFrameLevel(baseLevel)
@@ -794,10 +802,10 @@ function SPP.CraftList:AttachAuctionButton()
     fullScan:SetSize(104, 22)
     fullScan:SetPoint("LEFT", icon, "RIGHT", 6, 0)
     fullScan:SetFrameLevel(baseLevel + 2)
-    fullScan:SetText("Scan Full AH")
+    fullScan:SetText(T("Scan Full AH"))
     fullScan:SetScript("OnClick", function()
       if SPP.VanillaScanner:IsScanning() then
-        local _, msg = SPP.VanillaScanner:Cancel("stopped by user")
+        local _, msg = SPP.VanillaScanner:Cancel(T("stopped by user"))
         print("|cff75c94fCole:|r " .. msg)
       else
         local _, msg = SPP.VanillaScanner:StartFullScan()
@@ -806,16 +814,16 @@ function SPP.CraftList:AttachAuctionButton()
     end)
     fullScan:SetScript("OnEnter", function(btn)
       GameTooltip:SetOwner(btn, "ANCHOR_TOP")
-      GameTooltip:SetText("Full Auction House Scan", 1, 1, 1)
-      GameTooltip:AddLine("Scans every item listed on the Auction House and updates craft costs, profit margins, routes, and item tooltips.", 1, 1, 1, true)
+      GameTooltip:SetText(T("Full Auction House Scan"), 1, 1, 1)
+      GameTooltip:AddLine(T("Scans every item listed on the Auction House and updates craft costs, profit margins, routes, and item tooltips."), 1, 1, 1, true)
       local meta = SPP.VanillaScanner and SPP.VanillaScanner:GetFullScanMeta()
       if meta and meta.itemCount then
         GameTooltip:AddLine(" ")
-        GameTooltip:AddDoubleLine("Last Scan", SPP.VanillaScanner:GetFullScanAgeText(), 1, 0.82, 0, 1, 1, 1)
-        GameTooltip:AddDoubleLine("Items Priced", tostring(meta.itemCount), 1, 0.82, 0, 1, 1, 1)
+        GameTooltip:AddDoubleLine(T("Last Scan"), SPP.VanillaScanner:GetFullScanAgeText(), 1, 0.82, 0, 1, 1, 1)
+        GameTooltip:AddDoubleLine(T("Items Priced"), tostring(meta.itemCount), 1, 0.82, 0, 1, 1, 1)
       else
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("No full AH scan recorded yet. Click to scan now.", 1, 0.82, 0, true)
+        GameTooltip:AddLine(T("No full AH scan recorded yet. Click to scan now."), 1, 0.82, 0, true)
       end
       GameTooltip:Show()
     end)
@@ -823,22 +831,22 @@ function SPP.CraftList:AttachAuctionButton()
     self.auctionFullScanButton = fullScan
 
     local manage = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
-    manage:SetSize(96, 22)
+    manage:SetSize(112, 22)
     manage:SetPoint("LEFT", fullScan, "RIGHT", 4, 0)
     manage:SetFrameLevel(baseLevel + 2)
-    manage:SetText("Craft List (0)")
+    manage:SetText(T("Craft List (%d)", 0))
     manage:SetScript("OnClick", function() SPP.CraftList:OpenManager() end)
     manage:SetScript("OnEnter", function(btn)
       GameTooltip:SetOwner(btn, "ANCHOR_TOP")
-      GameTooltip:SetText("Manage Craft List", 1, 1, 1)
-      GameTooltip:AddLine("View, edit quantities, or clear recipes queued in your Craft List.", 1, 0.82, 0, true)
+      GameTooltip:SetText(T("Manage Craft List"), 1, 1, 1)
+      GameTooltip:AddLine(T("View, edit quantities, or clear recipes queued in your Craft List."), 1, 0.82, 0, true)
       GameTooltip:Show()
     end)
     manage:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.auctionManageButton = manage
 
     local control = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
-    control:SetSize(100, 22)
+    control:SetSize(102, 22)
     control:SetPoint("LEFT", manage, "RIGHT", 4, 0)
     control:SetFrameLevel(baseLevel + 2)
     control:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -846,9 +854,9 @@ function SPP.CraftList:AttachAuctionButton()
       if handleClearClick(mouseButton) then return end
       if mouseButton ~= "LeftButton" then return end
       local ok, message = SPP.CraftList:OpenAtAuctionHouse()
-      print("|cff75c94fCole:|r " .. (message or (ok and "Opened" or "Unable to open list")))
+      print("|cff75c94fCole:|r " .. (message or T(ok and "Opened" or "Unable to open list")))
     end)
-    control:SetScript("OnEnter", function(button) addQueueTooltip(button, "Buy Craft List Materials", true) end)
+    control:SetScript("OnEnter", function(button) addQueueTooltip(button, T("Buy Craft List Materials"), true) end)
     control:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self.auctionButton = control
   end
@@ -861,13 +869,37 @@ function SPP.CraftList:UpdateButtons()
   local itemCount = self:GetStats()
   local recipeCount = self:GetRecipeStats()
   if self.auctionButton then
-    self.auctionButton:SetText(string.format("Buy List (%d)", itemCount))
+    self.auctionButton:SetText(T("Buy List (%d)", itemCount))
     self.auctionButton:SetEnabled(itemCount > 0)
   end
   for _, control in pairs(self.professionButtons or {}) do
-    control:SetText(string.format("+ Craft List (%d)", recipeCount))
+    control:SetText(T("+ Craft List (%d)", recipeCount))
   end
-  if self.auctionManageButton then self.auctionManageButton:SetText(string.format("Craft List (%d)", recipeCount)) end
+  if self.auctionManageButton then self.auctionManageButton:SetText(T("Craft List (%d)", recipeCount)) end
+end
+
+function SPP.CraftList:ApplyLocale()
+  if self.auctionFullScanButton and not (SPP.VanillaScanner and SPP.VanillaScanner:IsScanning()) then
+    self.auctionFullScanButton:SetText(T("Scan Full AH"))
+  end
+  self:UpdateButtons()
+  if self.managerFrame then
+    local frame = self.managerFrame
+    if frame.title then frame.title:SetText(T("Craft List")) end
+    if frame.recipeHeader then frame.recipeHeader:SetText(T("Recipe and required materials")) end
+    if frame.craftsHeader then frame.craftsHeader:SetText(T("Crafts")) end
+    if frame.add then frame.add:SetText(T("Add selected")) end
+    if frame.lf then frame.lf:SetText(T("LF Craft")) end
+    if frame.clear then frame.clear:SetText(T("Clear")) end
+    if frame.search then frame.search:SetText(T("Search at AH")) end
+    for _, row in ipairs(frame.rows or {}) do
+      if row.remove then row.remove:SetText(T("Remove")) end
+    end
+    self:UpdateManager()
+  end
+  if self.copyFrame and self.copyFrame.title then
+    self.copyFrame.title:SetText(T("Press Ctrl+C to copy for Trade / LFG chat"))
+  end
 end
 
 function SPP.CraftList:GetListName()

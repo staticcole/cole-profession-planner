@@ -44,6 +44,7 @@ COMMANDS
 --------
 
 - /cole or /cpp              Open or close the Planner window
+- /cole lang <auto|en|ru>    Switch interface language live (Russian/English/Auto)
 - /cole fullscan             Start or stop a full Auction House scan
 - /cole scan [stop]          Scan prices for the selected leveling range
 - /cole buy                  Search Craft List or selected recipe reagents at AH

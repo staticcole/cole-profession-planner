@@ -26,13 +26,18 @@ local SOURCE_TYPES = {
 local NPC_RANKS = { [0] = "Normal", [1] = "Elite", [2] = "Rare Elite", [3] = "Boss", [4] = "Rare" }
 local REPUTATION_STANDINGS = { [1] = "Friendly", [2] = "Honored", [3] = "Revered", [4] = "Exalted" }
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function getReputationStanding(value)
-  if value == nil or value == "" then return "Required standing" end
+  if value == nil or value == "" then return T("Required standing") end
   local numericValue = tonumber(value)
   if numericValue and REPUTATION_STANDINGS[numericValue] then
-    return REPUTATION_STANDINGS[numericValue]
+    return T(REPUTATION_STANDINGS[numericValue])
   end
-  return tostring(value):gsub("^%l", string.upper)
+  local formatted = tostring(value):gsub("^%l", string.upper)
+  return T(formatted)
 end
 
 function SPP.Data:RegisterProfession(profession, recipes)
@@ -115,7 +120,24 @@ function SPP.Data:GetItemName(itemId)
   if not name and GetItemInfo then name = GetItemInfo(itemId) end
   if name then return name end
   local item = SPP_ITEM_DATA and SPP_ITEM_DATA[itemId]
-  return item and item[1] or ("Item " .. tostring(itemId))
+  return item and item[1] or T("Item %s", tostring(itemId))
+end
+
+function SPP.Data:GetRecipeName(recipe)
+  if not recipe then return "" end
+  local spellId = recipe[SPP.R.SPELL]
+  if spellId and GetLocale and GetLocale() ~= "enUS" and GetLocale() ~= "enGB" then
+    local localized
+    if C_Spell and C_Spell.GetSpellName then
+      local ok, val = pcall(C_Spell.GetSpellName, spellId)
+      if ok and type(val) == "string" and val ~= "" then localized = val end
+    elseif GetSpellInfo then
+      local ok, val = pcall(GetSpellInfo, spellId)
+      if ok and type(val) == "string" and val ~= "" then localized = val end
+    end
+    if localized then return localized end
+  end
+  return recipe[SPP.R.NAME] or ""
 end
 
 function SPP.Data:GetAvailableSources(recipe, maxExpansion, maxPhase)
@@ -134,50 +156,51 @@ function SPP.Data:GetAvailableSources(recipe, maxExpansion, maxPhase)
 end
 
 function SPP.Data:GetSourceText(source, includeDetails)
-  if not source then return "Unknown source" end
+  if not source then return T("Unknown source") end
   local S = SPP.S
   local sourceType = source[S.TYPE]
-  local typeName = SOURCE_TYPES[sourceType] or "Unknown"
+  local typeName = T(SOURCE_TYPES[sourceType] or "Unknown")
   local name = source[S.NPC_NAME] or source[S.NAME]
   local location = source[S.LOCATION]
   local text
   if sourceType == 6 then
     local standing = getReputationStanding(source[S.EXTRA])
-    text = string.format("Reputation: %s (%s)", source[S.NAME] or "Unknown faction", standing)
-    if source[S.NPC_NAME] then text = text .. "\nVendor: " .. source[S.NPC_NAME] end
+    text = T("Reputation: %s (%s)", source[S.NAME] or T("Unknown faction"), standing)
+    if source[S.NPC_NAME] then text = text .. "\n" .. T("Vendor: %s", source[S.NPC_NAME]) end
   elseif sourceType == 7 then
-    text = "World drop" .. (source[S.NAME] and (": " .. source[S.NAME]) or "")
+    text = source[S.NAME] and T("World drop: %s", source[S.NAME]) or T("World drop")
   elseif sourceType == 8 then
-    text = source[S.NAME] or "Special acquisition"
+    text = source[S.NAME] or T("Special acquisition")
   else
     text = typeName .. (name and (": " .. name) or "")
   end
   local extra = source[S.EXTRA]
   if sourceType == 2 and type(extra) == "string" and extra:find("^limited:") then
-    text = text .. "\nAvailability: Limited stock; verify the vendor inventory"
+    text = text .. "\n" .. T("Availability: Limited stock; verify the vendor inventory")
   elseif sourceType ~= 6 and type(extra) == "string" and extra ~= "" then
-    text = text .. "\nRequirements: " .. extra
+    text = text .. "\n" .. T("Requirements: %s", extra)
   end
-  if location then text = text .. "\nLocation: " .. location end
+  if location then text = text .. "\n" .. T("Location: %s", location) end
   if includeDetails and sourceType == 3 then
     local minLevel, maxLevel = source[S.MIN_LEVEL], source[S.MAX_LEVEL]
     if minLevel then
-      text = text .. "\nLevel: " .. minLevel .. (maxLevel and maxLevel ~= minLevel and ("-" .. maxLevel) or "")
+      local lvl = tostring(minLevel) .. (maxLevel and maxLevel ~= minLevel and ("-" .. maxLevel) or "")
+      text = text .. "\n" .. T("Level: %s", lvl)
     end
-    text = text .. "\nRank: " .. (NPC_RANKS[source[S.RANK] or 0] or "Unknown")
+    text = text .. "\n" .. T("Rank: %s", T(NPC_RANKS[source[S.RANK] or 0] or "Unknown"))
   end
   return text
 end
 
 function SPP.Data:GetSourceKind(source)
-  if not source then return "Unknown" end
+  if not source then return T("Unknown") end
   local sourceType = source[SPP.S.TYPE]
   local sourceName = source[SPP.S.NAME]
   if sourceType == 8 and sourceName and sourceName:lower():find("learned by default", 1, true) then
-    return "Learned by default"
+    return T("Learned by default")
   end
-  if sourceType == 6 and source[SPP.S.NPC_NAME] then return "Reputation vendor" end
-  return SOURCE_TYPES[sourceType] or "Unknown"
+  if sourceType == 6 and source[SPP.S.NPC_NAME] then return T("Reputation vendor") end
+  return T(SOURCE_TYPES[sourceType] or "Unknown")
 end
 
 function SPP.Data:IsCommonRecipe(recipe, maxExpansion, maxPhase)
@@ -226,12 +249,13 @@ end
 
 function SPP.Data:GetSourceSummary(recipe, maxExpansion, maxPhase)
   local sources = self:GetAvailableSources(recipe, maxExpansion, maxPhase)
-  if #sources == 0 then return "No source available in this phase" end
+  if #sources == 0 then return T("No source available in this phase") end
   local firstLine = self:GetSourceText(sources[1], false):match("^[^\n]+")
   local kind = self:GetSourceKind(sources[1])
   local detail = firstLine:gsub("^" .. kind:gsub("([^%w])", "%%%1") .. ":?%s*", "")
-  if kind == "Reputation vendor" then
-    detail = detail:gsub("^Reputation:?%s*", "")
+  if kind == T("Reputation vendor") then
+    local repPrefix = T("Reputation"):gsub("([^%w])", "%%%1")
+    detail = detail:gsub("^" .. repPrefix .. ":?%s*", "")
   end
   return "[" .. kind .. "] " .. detail .. (#sources > 1 and ("  +" .. (#sources - 1)) or "")
 end
