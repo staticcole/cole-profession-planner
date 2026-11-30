@@ -358,6 +358,12 @@ function SPP.CraftList:OpenAtAuctionHouse()
   local rows = SPP.Auctionator:GetShoppingRows(plan, true)
   if #rows == 0 then return false, "Everything on the list is already owned or sold by vendors" end
   local hasAuctionator = SPP.Auctionator.HasAuctionatorSearch and SPP.Auctionator:HasAuctionatorSearch()
+  if not hasAuctionator and SPP.VanillaScanner and SPP.VanillaScanner.HasBatchItemKeySearch
+    and SPP.VanillaScanner:HasBatchItemKeySearch() then
+    local itemIds = {}
+    for _, row in ipairs(rows) do table.insert(itemIds, row.itemId) end
+    return SPP.VanillaScanner:SearchItemKeys(itemIds, "Craft List")
+  end
   if hasAuctionator then
     local created, createMessage = SPP.Auctionator:CreateList(plan, LIST_NAME)
     if not created then return false, createMessage end

@@ -284,6 +284,13 @@ function SPP.Auctionator:Search(plan)
 
   local useVanilla = (plan and plan.preferVanillaScanner) or not self:HasAuctionatorSearch()
   if useVanilla then
+    local isShoppingBuy = plan and not plan.priceDiscovery and not plan.fullMarketRefresh and not plan.preferVanillaScanner
+    if isShoppingBuy and SPP.VanillaScanner and SPP.VanillaScanner.HasBatchItemKeySearch
+      and SPP.VanillaScanner:HasBatchItemKeySearch() then
+      local itemIds = {}
+      for _, row in ipairs(rows) do table.insert(itemIds, row.itemId) end
+      return SPP.VanillaScanner:SearchItemKeys(itemIds, plan.profession)
+    end
     if SPP.VanillaScanner and SPP.VanillaScanner.GetApiMode and SPP.VanillaScanner:GetApiMode() then
       return SPP.VanillaScanner:Start(plan)
     end

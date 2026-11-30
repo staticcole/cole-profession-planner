@@ -331,11 +331,11 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   end)
   panel.barFrame = barFrame
 
-  -- Bottom interactive cost & profit strip
+  -- Bottom interactive cost & profit strip + one-click Search AH button
   local costFrame = CreateFrame("Frame", nil, panel)
   costFrame:SetHeight(26)
   costFrame:SetPoint("BOTTOMLEFT", 12, 6)
-  costFrame:SetPoint("BOTTOMRIGHT", -12, 6)
+  costFrame:SetPoint("BOTTOMRIGHT", -88, 6)
   costFrame:EnableMouse(true)
 
   panel.costText = label(costFrame, "", "GameFontNormalSmall")
@@ -355,6 +355,33 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   end)
   costFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
   panel.costFrame = costFrame
+
+  local searchBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  searchBtn:SetSize(74, 22)
+  searchBtn:SetPoint("BOTTOMRIGHT", -10, 8)
+  searchBtn:SetText("Search AH")
+  searchBtn:SetScript("OnClick", function()
+    if SPP.VanillaScanner and SPP.VanillaScanner.SearchRecipeReagents then
+      local _, msg = SPP.VanillaScanner:SearchRecipeReagents(panel.recipe, panel.selected)
+      if msg then print("|cff75c94fCole:|r " .. msg) end
+    end
+  end)
+  searchBtn:SetScript("OnEnter", function(btn)
+    GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+    GameTooltip:SetText("Search Reagents at Auction House", 1, 1, 1)
+    GameTooltip:AddLine("Searches all non-vendor reagents for this recipe in a single Auction House list.", 1, 0.82, 0, true)
+    local ids = SPP.VanillaScanner and SPP.VanillaScanner.GetRecipeAuctionReagentIds
+      and SPP.VanillaScanner:GetRecipeAuctionReagentIds(panel.recipe, panel.selected) or {}
+    if #ids > 0 then
+      GameTooltip:AddLine(" ")
+      for _, id in ipairs(ids) do
+        GameTooltip:AddLine(SPP.Data:GetItemName(id), 1, 1, 1)
+      end
+    end
+    GameTooltip:Show()
+  end)
+  searchBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  panel.searchButton = searchBtn
 
   panel:Hide()
   self.panels[parent] = panel
@@ -429,7 +456,15 @@ function SPP.RecipeOverlay:Update(parent, mode)
     return false
   end
 
+  panel.recipe = recipe
+  panel.selected = selected
   panel.recipeName = (recipe and recipe[SPP.R.NAME]) or (selected and selected.name) or "Recipe"
+  if panel.searchButton then
+    local ahReagents = SPP.VanillaScanner and SPP.VanillaScanner.GetRecipeAuctionReagentIds
+      and SPP.VanillaScanner:GetRecipeAuctionReagentIds(recipe, selected) or {}
+    panel.searchButton:SetEnabled(#ahReagents > 0)
+    if panel.searchButton.SetAlpha then panel.searchButton:SetAlpha(#ahReagents > 0 and 1 or 0.45) end
+  end
   local breakdown = recipe and SPP.Data:GetSkillupBreakdown(recipe, currentSkill) or nil
   -- Safety alignment: if the player already sees the recipe in their profession window below
   -- a stale static learn rank, shift the orange start down to currentSkill so it never shows Req./0%.
