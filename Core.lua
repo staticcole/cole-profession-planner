@@ -237,47 +237,98 @@ end
 
 local function positionProfessionButton(tradeSkillParent, closeButton)
   local control = SPP.professionButtons and SPP.professionButtons[tradeSkillParent]
+  local toolbar = SPP.professionToolbars and SPP.professionToolbars[tradeSkillParent]
   if not control or not tradeSkillParent then return end
   local nineSliceLevel = tradeSkillParent.NineSlice and tradeSkillParent.NineSlice.GetFrameLevel
     and tradeSkillParent.NineSlice:GetFrameLevel() or 0
   local closeLevel = closeButton and closeButton.GetFrameLevel and closeButton:GetFrameLevel() or 0
-  local elevatedLevel = math.max((tradeSkillParent.GetFrameLevel and tradeSkillParent:GetFrameLevel() or 1) + 10,
-    nineSliceLevel + 10, closeLevel + 1)
-  control:ClearAllPoints()
-  if isAddonLoaded("TradeSkillMaster") then
-    -- TSM's default-UI switch occupies TOPRIGHT -60..-120 at this height.
-    control:SetPoint("TOPRIGHT", tradeSkillParent, "TOPRIGHT", -124, -10)
-    control:SetFrameLevel(elevatedLevel)
-  elseif closeButton then
-    control:SetPoint("RIGHT", closeButton, "LEFT", -2, 0)
-    control:SetFrameLevel(elevatedLevel)
+  local parentLevel = tradeSkillParent.GetFrameLevel and tradeSkillParent:GetFrameLevel() or 1
+  local elevatedLevel = math.max(parentLevel + 50, nineSliceLevel + 30, closeLevel + 10, 600)
+  if toolbar then
+    toolbar:ClearAllPoints()
+    toolbar:SetPoint("BOTTOMRIGHT", tradeSkillParent, "TOPRIGHT", -4, 2)
+    toolbar:SetFrameLevel(elevatedLevel)
+    control:ClearAllPoints()
+    control:SetPoint("RIGHT", toolbar, "RIGHT", -6, 0)
+    control:SetFrameLevel(elevatedLevel + 2)
+    local routeBtn = SPP.professionRouteButtons and SPP.professionRouteButtons[tradeSkillParent]
+    if routeBtn then
+      routeBtn:ClearAllPoints()
+      routeBtn:SetPoint("RIGHT", control, "LEFT", -116, 0)
+      routeBtn:SetFrameLevel(elevatedLevel + 2)
+    end
   else
+    control:ClearAllPoints()
     control:SetPoint("TOPRIGHT", tradeSkillParent, "TOPRIGHT", -58, -10)
     control:SetFrameLevel(elevatedLevel)
   end
 end
 
-local function addProfessionButton(tradeSkillParent, closeButton)
+local function addProfessionButton(tradeSkillParent, closeButton, mode)
   if not tradeSkillParent then return end
   SPP.professionButtons = SPP.professionButtons or {}
+  SPP.professionToolbars = SPP.professionToolbars or {}
+  SPP.professionRouteButtons = SPP.professionRouteButtons or {}
   if SPP.professionButtons[tradeSkillParent] then
+    if SPP.professionRouteButtons[tradeSkillParent] then
+      SPP.professionRouteButtons[tradeSkillParent].mode = mode or "trade"
+    end
     positionProfessionButton(tradeSkillParent, closeButton)
     return
   end
-  local control = CreateFrame("Button", nil, tradeSkillParent, "UIPanelButtonTemplate")
-  control:SetSize(28, 28)
-  local icon = control:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(20, 20)
-  icon:SetPoint("CENTER")
+
+  local toolbar = CreateFrame("Frame", nil, tradeSkillParent,
+    BackdropTemplateMixin and "BackdropTemplate" or nil)
+  toolbar:SetSize(304, 30)
+  if toolbar.SetBackdrop then
+    toolbar:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true, tileSize = 16, edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 }
+    })
+    toolbar:SetBackdropColor(0.07, 0.08, 0.11, 0.95)
+    toolbar:SetBackdropBorderColor(0.45, 0.39, 0.24, 0.95)
+  end
+  local icon = toolbar:CreateTexture(nil, "ARTWORK")
+  icon:SetSize(16, 16)
+  icon:SetPoint("LEFT", toolbar, "LEFT", 8, 0)
   icon:SetTexture("Interface\\AddOns\\ColeProfessionPlanner\\Media\\ColeIcon.tga")
+  SPP.professionToolbars[tradeSkillParent] = toolbar
+
+  local control = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
+  control:SetSize(64, 22)
+  control:SetText("Planner")
   control:SetScript("OnClick", function() SPP.UI:Toggle() end)
   control:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-    GameTooltip:SetText("Cole Profession Planner")
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Open Profession Planner", 1, 1, 1)
+    GameTooltip:AddLine("Opens the full leveling planner, recipe library, and shopping list.", 1, 0.82, 0, true)
     GameTooltip:Show()
   end)
   control:SetScript("OnLeave", function() GameTooltip:Hide() end)
   SPP.professionButtons[tradeSkillParent] = control
+
+  local routeBtn = CreateFrame("Button", nil, toolbar, "UIPanelButtonTemplate")
+  routeBtn:SetSize(86, 22)
+  routeBtn:SetText("Plan Route")
+  routeBtn.mode = mode or "trade"
+  routeBtn:SetScript("OnClick", function(btn)
+    local profession, _, rank, maxRank = SPP.Companion and SPP.Companion.DetectOpenProfession
+      and SPP.Companion:DetectOpenProfession(btn.mode) or nil
+    if SPP.UI and SPP.UI.CalculateRouteForProfession then
+      SPP.UI:CalculateRouteForProfession(profession, rank, maxRank)
+    end
+  end)
+  routeBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Calculate Leveling Route", 1, 1, 1)
+    GameTooltip:AddLine("Calculates the cheapest leveling path for this profession from your current skill to max level.", 1, 0.82, 0, true)
+    GameTooltip:Show()
+  end)
+  routeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  SPP.professionRouteButtons[tradeSkillParent] = routeBtn
+
   positionProfessionButton(tradeSkillParent, closeButton)
 end
 
@@ -325,7 +376,7 @@ addon:SetScript("OnEvent", function(_, event, name)
     SPP.UI:CacheTradeSkillIcons()
     local parent = ProfessionsFrame or TradeSkillFrame
     local closeButton = TradeSkillFrameCloseButton or parent and parent.CloseButton
-    addProfessionButton(parent, closeButton)
+    addProfessionButton(parent, closeButton, "trade")
     SPP.CraftList:AttachProfessionButton(parent, "trade")
     if SPP.Companion then SPP.Companion:Attach(parent, "trade") end
     if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "trade") end
@@ -341,7 +392,7 @@ addon:SetScript("OnEvent", function(_, event, name)
     SPP.UI:CacheTradeSkillIcons()
     local parent = CraftFrame
     local closeButton = CraftFrameCloseButton or parent and parent.CloseButton
-    addProfessionButton(parent, closeButton)
+    addProfessionButton(parent, closeButton, "craft")
     SPP.CraftList:AttachProfessionButton(parent, "craft")
     if SPP.Companion then SPP.Companion:Attach(parent, "craft") end
     if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "craft") end
