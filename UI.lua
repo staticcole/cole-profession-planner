@@ -776,17 +776,18 @@ function SPP.UI:CreateShoppingRow(parent, index)
   row.icon = iconTex
   row.name = label(row, "")
   row.name:SetPoint("LEFT", iconHolder, "RIGHT", 7, 0)
-  row.name:SetPoint("RIGHT", -136, 0)
+  row.name:SetPoint("RIGHT", -150, 0)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 26, 1, false)
   row.quantity = label(row, "")
-  row.quantity:SetPoint("RIGHT", -96, 0)
-  row.quantity:SetWidth(38)
+  row.quantity:SetPoint("RIGHT", -112, 0)
+  row.quantity:SetWidth(36)
   row.quantity:SetJustifyH("RIGHT")
   row.cost = label(row, "")
   row.cost:SetPoint("RIGHT", -6, 0)
-  row.cost:SetWidth(90)
+  row.cost:SetWidth(104)
   row.cost:SetJustifyH("RIGHT")
+  constrainFontString(row.cost, 16, 1, false)
   row:SetScript("OnEnter", function(self)
     local material = self.material
     if not material then return end
@@ -1884,9 +1885,9 @@ function SPP.UI:Create()
   local materialHeader = label(self.shoppingPanel, "Material", "GameFontNormalSmall")
   materialHeader:SetPoint("TOPLEFT", 42, -56)
   local quantityHeader = label(self.shoppingPanel, "Need", "GameFontNormalSmall")
-  quantityHeader:SetPoint("TOPRIGHT", -114, -56)
+  quantityHeader:SetPoint("TOPRIGHT", -130, -56)
   local materialCostHeader = label(self.shoppingPanel, "Cost", "GameFontNormalSmall")
-  materialCostHeader:SetPoint("TOPRIGHT", -22, -56)
+  materialCostHeader:SetPoint("TOPRIGHT", -24, -56)
   self.shoppingRows = {}
   for i = 1, VISIBLE_SHOPPING_ROWS do self.shoppingRows[i] = self:CreateShoppingRow(self.shoppingPanel, i) end
   self.shoppingScrollBar = createSlimScrollBar(self.shoppingPanel, -74, 112, function(newOffset)
@@ -2228,7 +2229,7 @@ function SPP.UI:UpdatePlanRows()
   if self.kpiSkill then
     if self.plan and not self.plan.priceDiscovery and self.plan.fromSkill and self.plan.toSkill then
       local gain = math.max(0, (self.plan.toSkill or 0) - (self.plan.fromSkill or 0))
-      self.kpiSkill.value:SetText(string.format("|cffffd200%d → %d|r  |cff75c94f(+%d)|r",
+      self.kpiSkill.value:SetText(string.format("|cffffd200%d - %d|r  |cff75c94f(+%d)|r",
         self.plan.fromSkill, self.plan.toSkill, gain))
     else
       self.kpiSkill.value:SetText("|cff888888—|r")
@@ -2402,7 +2403,7 @@ function SPP.UI:UpdateShoppingRows()
       row.material = material
       local unitPrice = material.vendor and material.vendorPrice or SPP.Price:GetUnitPrice(material.itemId)
       row.icon:SetTexture(itemTexture(material.itemId))
-      row.name:SetText(material.name)
+      row.name:SetText(material.vendor and (material.name .. " |cff75c94f(Vendor)|r") or material.name)
       if material.recipe then
         row.name:SetTextColor(1, 0.82, 0.2)
       elseif material.vendor then
@@ -2420,8 +2421,7 @@ function SPP.UI:UpdateShoppingRows()
         end
       end
       row.quantity:SetText("x" .. material.quantity)
-      row.cost:SetText((unitPrice and formatTooltipCoins(unitPrice * material.quantity) or "|cffff5544Price needed|r")
-        .. (material.vendor and " |cff75c94f(V)|r" or ""))
+      row.cost:SetText(unitPrice and formatTooltipCoins(unitPrice * material.quantity) or "|cffff5544Price needed|r")
       row:Show()
     end
   end
@@ -2472,7 +2472,8 @@ function SPP.UI:UpdateShoppingRows()
       ))
     end
     if vendorCount > 0 then
-      table.insert(notes, string.format("Vendor supplies: %d (excluded from Auctionator).", vendorCount))
+      local hasAuc = SPP.Auctionator and SPP.Auctionator.HasAuctionatorSearch and SPP.Auctionator:HasAuctionatorSearch()
+      table.insert(notes, string.format("Vendor supplies: %d (excluded from %s).", vendorCount, hasAuc and "Auctionator" or "AH search"))
     end
     if routeRecipeCount > 0 then
       table.insert(notes, string.format("Route recipes: %d; click a highlighted formula or Recipe sources.", routeRecipeCount))
