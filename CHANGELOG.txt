@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.36-tbc
+----------
+
+- Added a passive Auction House price listener that automatically refreshes cached prices, tooltips, craft overlays, and planner routes whenever you manually browse, search, or click items at the Auction House (modern C_AuctionHouse and Classic AH).
+- Added one-click batch craft reagent searching via Blizzard's C_AuctionHouse.SearchForItemKeys: displays all non-vendor reagents at once inside the Auction House Buy window from the new Search AH button on every recipe page, Buy List at the Auction House, Shopping List, and /cole buy.
+
 0.9.35-tbc
 ----------
 

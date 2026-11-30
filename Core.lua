@@ -222,6 +222,21 @@ local function slashCommand(message)
     elseif matches > 10 then
       print(string.format("|cff75c94fCole:|r ...and %d more matching recipes.", matches - 10))
     end
+  elseif command == "buy" then
+    local ok, msg
+    if SPP.CraftList:GetStats() > 0 then
+      ok, msg = SPP.CraftList:OpenAtAuctionHouse()
+    elseif SPP.RecipeOverlay and SPP.RecipeOverlay.ResolveSelectedRecipe then
+      local recipe, selected = SPP.RecipeOverlay:ResolveSelectedRecipe(SPP.RecipeOverlay.activeMode or "trade")
+      if recipe or selected then
+        ok, msg = SPP.VanillaScanner:SearchRecipeReagents(recipe, selected)
+      else
+        ok, msg = false, "Craft List is empty and no profession recipe is selected"
+      end
+    else
+      ok, msg = false, "Craft List is empty"
+    end
+    print("|cff75c94fCole:|r " .. (msg or (ok and "Searching Auction House" or "Unable to search")))
   elseif command == "lf" then
     local text, err = SPP.CraftList:BuildLFMessage()
     if not text then
@@ -235,6 +250,7 @@ local function slashCommand(message)
     print("  /cole  - open or close the planner")
     print("  /cole guide  - toggle docked profession mini-guide")
     print("  /cole who <recipe>  - show which recorded characters can craft a recipe")
+    print("  /cole buy  - batch-search Craft List or selected recipe reagents at the AH")
     print("  /cole lf  - build copyable LF crafter message from Cole Craft List")
     print("  /cole fullscan  - scan the entire Auction House (no Auctionator needed)")
     print("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)")
@@ -379,11 +395,17 @@ addon:SetScript("OnEvent", function(_, event, name)
       if SPP.VanillaScanner and SPP.VanillaScanner.InstallTooltipHooks then
         SPP.VanillaScanner:InstallTooltipHooks()
       end
+      if SPP.VanillaScanner and SPP.VanillaScanner.InstallPassiveListener then
+        SPP.VanillaScanner:InstallPassiveListener()
+      end
     end
   elseif event == "PLAYER_LOGIN" then
     SPP.Minimap:Create()
     if SPP.VanillaScanner and SPP.VanillaScanner.InstallTooltipHooks then
       SPP.VanillaScanner:InstallTooltipHooks()
+    end
+    if SPP.VanillaScanner and SPP.VanillaScanner.InstallPassiveListener then
+      SPP.VanillaScanner:InstallPassiveListener()
     end
     SPP.CraftList:UpdateButtons()
     SPP.Client:RecordCharacterProfessions()

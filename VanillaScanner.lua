@@ -742,6 +742,258 @@ function SPP.VanillaScanner:Start(plan)
     #rows, #rows == 1 and "" or "s", apiMode == "modern" and "C_AuctionHouse" or "Classic AH")
 end
 
+-- Batch one-click multi-item search using Blizzard's C_AuctionHouse.SearchForItemKeys
+function SPP.VanillaScanner:HasBatchItemKeySearch()
+  return C_AuctionHouse ~= nil
+    and C_AuctionHouse.SearchForItemKeys ~= nil
+    and C_AuctionHouse.MakeItemKey ~= nil
+end
+
+function SPP.VanillaScanner:SearchItemKeys(itemIds, label)
+  if not self:IsAuctionHouseOpen() then
+    return false, "Open the Auction House first"
+  end
+  if not self:HasBatchItemKeySearch() then
+    return false, "Batch item search requires the modern Blizzard Auction House"
+  end
+  local seen, keys = {}, {}
+  for _, rawId in ipairs(itemIds or {}) do
+    local itemId = tonumber(rawId)
+    if itemId and not seen[itemId] and not (SPP.Data and SPP.Data.IsStandardVendorReagent and SPP.Data:IsStandardVendorReagent(itemId)) then
+      seen[itemId] = true
+      table.insert(keys, C_AuctionHouse.MakeItemKey(itemId))
+      if #keys >= 100 then break end
+    end
+  end
+  if #keys == 0 then
+    return false, "All required materials are sold by vendors; no auction search is needed."
+  end
+  if AuctionHouseFrame and AuctionHouseFrame.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+    pcall(AuctionHouseFrame.SetDisplayMode, AuctionHouseFrame, AuctionHouseFrameDisplayMode.Buy)
+  end
+  local sorts = {}
+  if Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price then
+    sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+  end
+  local ok, err = pcall(C_AuctionHouse.SearchForItemKeys, keys, sorts)
+  if not ok then
+    return false, "Auction House batch search failed: " .. tostring(err)
+  end
+  return true, string.format("Showing %d material%s at the Auction House%s.",
+    #keys, #keys == 1 and "" or "s", label and (" for " .. label) or "")
+end
+
+function SPP.VanillaScanner:GetRecipeAuctionReagentIds(recipe, selected)
+  local ids, seen = {}, {}
+  local function addId(id)
+    id = tonumber(id)
+    if id and not seen[id] and not (SPP.Data and SPP.Data.IsStandardVendorReagent and SPP.Data:IsStandardVendorReagent(id)) then
+      seen[id] = true
+      table.insert(ids, id)
+    end
+  end
+  if recipe and recipe[SPP.R.REAGENTS] then
+    local reagents = recipe[SPP.R.REAGENTS]
+    for i = 1, #reagents, 2 do addId(reagents[i]) end
+  elseif selected and selected.reagents then
+    for _, reagent in ipairs(selected.reagents) do addId(reagent.itemId) end
+  end
+  return ids
+end
+
+function SPP.VanillaScanner:SearchRecipeReagents(recipe, selected)
+  local name = (recipe and recipe[SPP.R.NAME]) or (selected and selected.name) or "recipe"
+  local itemIds = self:GetRecipeAuctionReagentIds(recipe, selected)
+  if #itemIds == 0 then
+    return false, "All reagents for " .. name .. " are sold by vendors."
+  end
+  if not self:IsAuctionHouseOpen() then
+    return false, "Open the Auction House to search reagents for " .. name .. "."
+  end
+  if self:HasBatchItemKeySearch() then
+    return self:SearchItemKeys(itemIds, name)
+  end
+  local shopping = {}
+  if recipe and recipe[SPP.R.REAGENTS] then
+    local reagents = recipe[SPP.R.REAGENTS]
+    for i = 1, #reagents, 2 do
+      local id, qty = reagents[i], reagents[i + 1]
+      if not (SPP.Data and SPP.Data.IsStandardVendorReagent and SPP.Data:IsStandardVendorReagent(id)) then
+        shopping[id] = (shopping[id] or 0) + (qty or 1)
+      end
+    end
+  elseif selected and selected.reagents then
+    for _, reagent in ipairs(selected.reagents) do
+      local id = reagent.itemId
+      if id and not (SPP.Data and SPP.Data.IsStandardVendorReagent and SPP.Data:IsStandardVendorReagent(id)) then
+        shopping[id] = (shopping[id] or 0) + (reagent.quantity or 1)
+      end
+    end
+  end
+  return SPP.Auctionator:Search({
+    profession = (recipe and recipe[SPP.R.PROFESSION]) or "craft",
+    fromSkill = 1, toSkill = 1,
+    shopping = shopping,
+    craftShopping = true
+  })
+end
+
+-- Passive AH listener: automatically refreshes cached prices whenever the player manually browses/searches items
+function SPP.VanillaScanner:RecordPassivePrices(pricesByItem)
+  if not ColeProfessionPlannerDB or not pricesByItem then return 0 end
+  local now = currentTime()
+  ColeProfessionPlannerDB.vanillaPrices = ColeProfessionPlannerDB.vanillaPrices or {}
+  local fullPrices = ColeProfessionPlannerDB.fullScanPrices
+  local updated = 0
+  for itemId, entry in pairs(pricesByItem) do
+    local price = entry and tonumber(entry.price)
+    if itemId and price and price > 0 then
+      local rec = {
+        price = price,
+        available = entry.available or 0,
+        timestamp = now
+      }
+      ColeProfessionPlannerDB.vanillaPrices[itemId] = rec
+      if fullPrices then
+        fullPrices[itemId] = {
+          price = price,
+          available = entry.available or 0,
+          timestamp = now
+        }
+      end
+      updated = updated + 1
+    end
+  end
+  if updated > 0 then
+    if SPP.Price and SPP.Price.ClearCache then SPP.Price:ClearCache() end
+    if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+    if SPP.CraftList and SPP.CraftList.UpdateManager then SPP.CraftList:UpdateManager() end
+    if SPP.UI and SPP.UI.frame and SPP.UI.frame.IsShown and SPP.UI.frame:IsShown() then
+      SPP.UI:Refresh()
+    end
+  end
+  return updated
+end
+
+function SPP.VanillaScanner:HandlePassiveEvent(event, arg1)
+  if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+    if self.fullScanActive then return end
+    if not (C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then return end
+    local prices = {}
+    for _, row in ipairs(C_AuctionHouse.GetBrowseResults() or {}) do
+      local itemId = row and row.itemKey and row.itemKey.itemID
+      local minPrice = row and row.minPrice
+      if itemId and minPrice and minPrice > 0 then
+        local cur = prices[itemId]
+        if not cur then
+          prices[itemId] = { price = minPrice, available = row.totalQuantity or 0 }
+        else
+          if minPrice < cur.price then cur.price = minPrice end
+          cur.available = cur.available + (row.totalQuantity or 0)
+        end
+      end
+    end
+    self:RecordPassivePrices(prices)
+  elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+    if self.fullScanActive then return end
+    local prices = {}
+    for _, row in ipairs(arg1 or {}) do
+      local itemId = row and row.itemKey and row.itemKey.itemID
+      local minPrice = row and row.minPrice
+      if itemId and minPrice and minPrice > 0 then
+        local cur = prices[itemId]
+        if not cur then
+          prices[itemId] = { price = minPrice, available = row.totalQuantity or 0 }
+        else
+          if minPrice < cur.price then cur.price = minPrice end
+          cur.available = cur.available + (row.totalQuantity or 0)
+        end
+      end
+    end
+    self:RecordPassivePrices(prices)
+  elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+    if self.active then return end
+    local itemId = tonumber(arg1)
+    if not itemId or not (C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults) then return end
+    local count = C_AuctionHouse.GetNumCommoditySearchResults(itemId) or 0
+    local minUnit, totalAvail = nil, 0
+    for i = 1, count do
+      local info = C_AuctionHouse.GetCommoditySearchResultInfo(itemId, i)
+      local qty = info and tonumber(info.quantity) or 0
+      local unit = info and tonumber(info.unitPrice) or 0
+      if qty > 0 and unit > 0 then
+        totalAvail = totalAvail + qty
+        if not minUnit or unit < minUnit then minUnit = unit end
+      end
+    end
+    if minUnit then
+      self:RecordPassivePrices({ [itemId] = { price = minUnit, available = totalAvail } })
+    end
+  elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+    if self.active then return end
+    local itemId = type(arg1) == "table" and arg1.itemID or tonumber(arg1)
+    if not itemId or not (C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults) then return end
+    local count = C_AuctionHouse.GetNumItemSearchResults(arg1) or 0
+    local minUnit, totalAvail = nil, 0
+    for i = 1, count do
+      local info = C_AuctionHouse.GetItemSearchResultInfo(arg1, i)
+      local buyout = info and tonumber(info.buyoutAmount) or 0
+      local qty = info and tonumber(info.quantity) or 1
+      if buyout > 0 and qty > 0 then
+        local unit = math.floor((buyout / qty) + 0.5)
+        totalAvail = totalAvail + qty
+        if not minUnit or unit < minUnit then minUnit = unit end
+      end
+    end
+    if minUnit then
+      self:RecordPassivePrices({ [itemId] = { price = minUnit, available = totalAvail } })
+    end
+  elseif event == "AUCTION_ITEM_LIST_UPDATE" then
+    if self.active or self.fullScanActive then return end
+    if not (GetNumAuctionItems and GetAuctionItemInfo) then return end
+    local batchCount = select(1, GetNumAuctionItems("list")) or 0
+    if batchCount <= 0 or batchCount > 100 then return end
+    local prices = {}
+    for i = 1, batchCount do
+      local _, _, count, _, _, _, _, _, _, buyoutPrice, _, _, _, _, _, _, itemId = GetAuctionItemInfo("list", i)
+      if not itemId and GetAuctionItemLink then
+        local link = GetAuctionItemLink("list", i)
+        itemId = link and tonumber(link:match("item:(%d+)")) or nil
+      end
+      if itemId and buyoutPrice and buyoutPrice > 0 and count and count > 0 then
+        local unit = math.floor((buyoutPrice / count) + 0.5)
+        local cur = prices[itemId]
+        if not cur then
+          prices[itemId] = { price = unit, available = count }
+        else
+          if unit < cur.price then cur.price = unit end
+          cur.available = cur.available + count
+        end
+      end
+    end
+    self:RecordPassivePrices(prices)
+  end
+end
+
+function SPP.VanillaScanner:InstallPassiveListener()
+  if self.passiveInstalled or not CreateFrame then return end
+  self.passiveInstalled = true
+  local frame = CreateFrame("Frame")
+  self.passiveFrame = frame
+  if frame.RegisterEvent then
+    pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    pcall(frame.RegisterEvent, frame, "AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+    pcall(frame.RegisterEvent, frame, "COMMODITY_SEARCH_RESULTS_UPDATED")
+    pcall(frame.RegisterEvent, frame, "ITEM_SEARCH_RESULTS_UPDATED")
+    pcall(frame.RegisterEvent, frame, "AUCTION_ITEM_LIST_UPDATE")
+  end
+  if frame.SetScript then
+    frame:SetScript("OnEvent", function(_, event, arg1)
+      self:HandlePassiveEvent(event, arg1)
+    end)
+  end
+end
+
 -- Item & recipe tooltip price integration (standard Blizzard tooltip typography & coin icons)
 function SPP.VanillaScanner:IsTooltipEnabled()
   if not ColeProfessionPlannerDB then return true end
