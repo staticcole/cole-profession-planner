@@ -1,6 +1,11 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.38-tbc
+----------
+
+- Improved the recipe card layout so the one-click Search AH button sits cleanly beside Craft Cost without cutting off the full Auction Value and Profit line below it.
+
 0.9.37-tbc
 ----------
 

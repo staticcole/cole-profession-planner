@@ -247,7 +247,7 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   local barWidth = math.max(160, initialWidth - 24)
 
   local panel = CreateFrame("Frame", nil, host, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  panel:SetHeight(74)
+  panel:SetHeight(82)
   if schematicForm then
     panel:SetPoint("BOTTOMLEFT", schematicForm, "BOTTOMLEFT", 12, 8)
     panel:SetPoint("BOTTOMRIGHT", schematicForm, "BOTTOMRIGHT", -12, 8)
@@ -333,22 +333,22 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
 
   -- Bottom interactive cost & profit strip + one-click Search AH button
   local costFrame = CreateFrame("Frame", nil, panel)
-  costFrame:SetHeight(26)
+  costFrame:SetHeight(34)
   costFrame:SetPoint("BOTTOMLEFT", 12, 6)
-  costFrame:SetPoint("BOTTOMRIGHT", -88, 6)
+  costFrame:SetPoint("BOTTOMRIGHT", -12, 6)
   costFrame:EnableMouse(true)
 
   panel.costText = label(costFrame, "", "GameFontNormalSmall")
-  panel.costText:SetPoint("TOPLEFT", 0, -1)
-  panel.costText:SetPoint("TOPRIGHT", 0, -1)
+  panel.costText:SetPoint("TOPLEFT", 0, -3)
+  panel.costText:SetPoint("TOPRIGHT", -82, -3)
   panel.costText:SetJustifyH("LEFT")
   constrainLine(panel.costText, 14)
 
   panel.profitText = label(costFrame, "", "GameFontDisableSmall")
-  panel.profitText:SetPoint("BOTTOMLEFT", 0, 0)
-  panel.profitText:SetPoint("BOTTOMRIGHT", 0, 0)
+  panel.profitText:SetPoint("BOTTOMLEFT", 0, 1)
+  panel.profitText:SetPoint("BOTTOMRIGHT", 0, 1)
   panel.profitText:SetJustifyH("LEFT")
-  constrainLine(panel.profitText, 13)
+  constrainLine(panel.profitText, 14)
 
   costFrame:SetScript("OnEnter", function(region)
     showCostTooltip(region, panel.costSummary, panel.recipeName)
@@ -357,8 +357,11 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   panel.costFrame = costFrame
 
   local searchBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-  searchBtn:SetSize(74, 22)
-  searchBtn:SetPoint("BOTTOMRIGHT", -10, 8)
+  searchBtn:SetSize(78, 20)
+  searchBtn:SetPoint("TOPRIGHT", costFrame, "TOPRIGHT", 0, 1)
+  if searchBtn.SetFrameLevel and panel.GetFrameLevel then
+    searchBtn:SetFrameLevel(panel:GetFrameLevel() + 5)
+  end
   searchBtn:SetText("Search AH")
   searchBtn:SetScript("OnClick", function()
     if SPP.VanillaScanner and SPP.VanillaScanner.SearchRecipeReagents then
