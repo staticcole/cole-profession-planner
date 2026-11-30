@@ -1,6 +1,6 @@
 ## Interface: 20506
 ## Title: Cole Profession Planner
-## Notes: Profession recipe browser and bag/auction-aware leveling planner for TBC Anniversary.
+## Notes: Profession leveling planner, built-in Auction House scanner, craft cost/profit overlay, and Recipe Library for TBC Anniversary.
 ## Author: Sol
 ## Version: 0.9.41-tbc
 ## X-Flavor: TBC Anniversary
