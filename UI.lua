@@ -185,6 +185,116 @@ local function editBox(parent, width, numeric)
   return edit
 end
 
+local function searchBox(parent, width)
+  local ok, edit = pcall(CreateFrame, "EditBox", nil, parent, "SearchBoxTemplate")
+  if not ok or not edit then
+    edit = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+  end
+  edit:SetSize(width, 22)
+  edit:SetAutoFocus(false)
+  return edit
+end
+
+local function createCard(parent, titleText)
+  local card = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+  if card.SetBackdrop then
+    card:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true, tileSize = 16, edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 }
+    })
+    card:SetBackdropColor(0.055, 0.062, 0.072, 0.94)
+    card:SetBackdropBorderColor(0.36, 0.32, 0.22, 0.92)
+  end
+  if titleText then
+    local headerBg = card:CreateTexture(nil, "ARTWORK")
+    headerBg:SetPoint("TOPLEFT", 3, -3)
+    headerBg:SetPoint("TOPRIGHT", -3, -3)
+    headerBg:SetHeight(26)
+    headerBg:SetTexture("Interface\\Buttons\\WHITE8X8")
+    headerBg:SetVertexColor(0.11, 0.12, 0.145, 0.95)
+    local divider = card:CreateTexture(nil, "OVERLAY")
+    divider:SetPoint("TOPLEFT", 3, -29)
+    divider:SetPoint("TOPRIGHT", -3, -29)
+    divider:SetHeight(1)
+    divider:SetTexture("Interface\\Buttons\\WHITE8X8")
+    divider:SetVertexColor(0.42, 0.36, 0.22, 0.75)
+    card.headerTitle = label(card, titleText, "GameFontNormal")
+    card.headerTitle:SetPoint("TOPLEFT", 10, -9)
+  end
+  return card
+end
+
+local function createSlimScrollBar(parent, topOffset, bottomOffset, onOffsetChanged)
+  local track = CreateFrame("Frame", nil, parent)
+  track:SetWidth(8)
+  track:SetPoint("TOPRIGHT", -6, topOffset)
+  track:SetPoint("BOTTOMRIGHT", -6, bottomOffset)
+  track.bg = track:CreateTexture(nil, "BACKGROUND")
+  track.bg:SetAllPoints()
+  track.bg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  track.bg:SetVertexColor(0.12, 0.13, 0.15, 0.85)
+
+  local thumb = CreateFrame("Button", nil, track)
+  thumb:SetWidth(8)
+  thumb:SetHeight(24)
+  thumb:SetPoint("TOP", track, "TOP", 0, 0)
+  thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
+  thumb.tex:SetAllPoints()
+  thumb.tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+  thumb.tex:SetVertexColor(0.58, 0.50, 0.30, 0.9)
+  track.thumb = thumb
+
+  function track:Update(offset, visibleCount, totalCount)
+    self.visibleCount = visibleCount or 1
+    self.totalCount = totalCount or 0
+    local maxOffset = math.max(0, self.totalCount - self.visibleCount)
+    if maxOffset <= 0 then
+      self:Hide()
+      return
+    end
+    self:Show()
+    local trackHeight = (self.GetHeight and self:GetHeight()) or 0
+    if trackHeight < 24 then trackHeight = 260 end
+    local thumbHeight = math.max(22, math.floor(trackHeight * (self.visibleCount / self.totalCount)))
+    local travel = math.max(1, trackHeight - thumbHeight)
+    local ratio = math.max(0, math.min(1, (offset or 0) / maxOffset))
+    self.thumb:SetHeight(thumbHeight)
+    self.thumb:ClearAllPoints()
+    self.thumb:SetPoint("TOP", self, "TOP", 0, -math.floor(ratio * travel + 0.5))
+  end
+
+  if track.EnableMouse and GetCursorPosition then
+    track:EnableMouse(true)
+    local function jumpFromCursor()
+      local maxOffset = math.max(0, (track.totalCount or 0) - (track.visibleCount or 1))
+      if maxOffset <= 0 or not track.GetTop or not track.GetBottom then return end
+      local scale = (track.GetEffectiveScale and track:GetEffectiveScale()) or 1
+      local _, cy = GetCursorPosition()
+      cy = cy / scale
+      local top, bottom = track:GetTop(), track:GetBottom()
+      if not top or not bottom or top <= bottom then return end
+      local ratio = math.max(0, math.min(1, (top - cy) / (top - bottom)))
+      onOffsetChanged(math.floor(ratio * maxOffset + 0.5))
+    end
+    track:SetScript("OnMouseDown", jumpFromCursor)
+    thumb:SetScript("OnMouseDown", function()
+      track.dragging = true
+      track:SetScript("OnUpdate", function()
+        if track.dragging then jumpFromCursor() end
+      end)
+    end)
+    thumb:SetScript("OnMouseUp", function()
+      track.dragging = false
+      track:SetScript("OnUpdate", nil)
+    end)
+  end
+
+  track:Hide()
+  return track
+end
+
 function SPP.UI:SetDropdownSelection(menu, value, text)
   if not menu then return end
   menu.selectedValue = value
@@ -289,21 +399,33 @@ local function setRowRecipe(row, recipe, skill)
   local color = COLORS[colorName]
   row.name:SetText(recipe[SPP.R.NAME])
   row.name:SetTextColor(color[1], color[2], color[3])
-  row.range:SetText(string.format("%d / %d / %d / %d", recipe[SPP.R.ORANGE], recipe[SPP.R.YELLOW], recipe[SPP.R.GREEN], recipe[SPP.R.GRAY]))
+  row.range:SetText(string.format("|cffff8000%d|r / |cffffe626%d|r / |cff40e659%d|r / |cff999999%d|r",
+    recipe[SPP.R.ORANGE], recipe[SPP.R.YELLOW], recipe[SPP.R.GREEN], recipe[SPP.R.GRAY]))
   row.source:SetText(SPP.Data:GetSourceSummary(recipe, SPP.UI.expansion, SPP.UI.phase))
+  local priceOpts = { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase }
+  if row.craftCost then
+    local cost = SPP.Price:GetRecipeCost(recipe, priceOpts)
+    row.craftCost:SetText(cost and formatTooltipCoins(cost) or "|cff666666—|r")
+  end
   if row.profit then
-    local profit = SPP.Price:GetRecipeProfit(recipe, { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase })
+    local profit = SPP.Price:GetRecipeProfit(recipe, priceOpts)
     if profit then
-      row.profit:SetText(formatSignedMoney(profit))
+      row.profit:SetText(formatSignedCoins(profit))
       if profit >= 0 then
-        row.profit:SetTextColor(0.45, 1, 0.45)
+        row.profit:SetTextColor(0.2, 1, 0.2)
       else
-        row.profit:SetTextColor(1, 0.35, 0.25)
+        row.profit:SetTextColor(1, 0.3, 0.25)
       end
     else
       row.profit:SetText("")
     end
   end
+  if row.ahButton then
+    local ids = SPP.VanillaScanner and SPP.VanillaScanner.GetRecipeAuctionReagentIds
+      and SPP.VanillaScanner:GetRecipeAuctionReagentIds(recipe) or {}
+    row.ahButton:SetShown(#ids > 0)
+  end
+  if row.queueButton then row.queueButton:Show() end
   row.icon:SetTexture(recipeIcon(recipe))
   row.mapSources = SPP.Data:GetMappableSources(recipe, SPP.UI.expansion, SPP.UI.phase)
   row.map:SetText(#row.mapSources > 1 and "Sources" or "Map")
@@ -315,40 +437,86 @@ function SPP.UI:CreateRecipeRow(parent, index)
   local row = CreateFrame("Button", nil, parent)
   row:SetHeight(32)
   row:SetFrameLevel(parent:GetFrameLevel() + 1)
-  row:SetPoint("TOPLEFT", 8, -30 - ((index - 1) * 34))
-  row:SetPoint("TOPRIGHT", -8, -30 - ((index - 1) * 34))
+  row:SetPoint("TOPLEFT", 8, -62 - ((index - 1) * 34))
+  row:SetPoint("TOPRIGHT", -20, -62 - ((index - 1) * 34))
   row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 
   row.background = row:CreateTexture(nil, "BACKGROUND")
   row.background:SetAllPoints()
   row.background:SetTexture("Interface\\Buttons\\WHITE8X8")
   if index % 2 == 0 then
-    row.background:SetVertexColor(0.09, 0.11, 0.09, 0.72)
+    row.background:SetVertexColor(0.095, 0.105, 0.12, 0.72)
   else
-    row.background:SetVertexColor(0.055, 0.065, 0.055, 0.72)
+    row.background:SetVertexColor(0.06, 0.068, 0.08, 0.72)
   end
 
   row.icon = row:CreateTexture(nil, "OVERLAY")
   row.icon:SetSize(26, 26)
-  row.icon:SetPoint("LEFT", 2, 0)
+  row.icon:SetPoint("LEFT", 4, 0)
   row.name = label(row, "")
   row.name:SetPoint("LEFT", row.icon, "RIGHT", 7, 0)
   row.name:SetSize(205, 28)
   row.name:SetJustifyH("LEFT")
+  constrainFontString(row.name, 28, 1, false)
   row.range = label(row, "")
   row.range:SetPoint("LEFT", 248, 0)
   row.range:SetSize(174, 28)
   row.range:SetJustifyH("LEFT")
   row.source = label(row, "")
   row.source:SetPoint("LEFT", 432, 0)
-  row.source:SetPoint("RIGHT", -176, 0)
+  row.source:SetPoint("RIGHT", -326, 0)
   row.source:SetHeight(28)
   row.source:SetJustifyH("LEFT")
+  constrainFontString(row.source, 28, 1, false)
+  row.craftCost = label(row, "")
+  row.craftCost:SetPoint("RIGHT", -228, 0)
+  row.craftCost:SetWidth(94)
+  row.craftCost:SetJustifyH("RIGHT")
   row.profit = label(row, "")
-  row.profit:SetPoint("RIGHT", -68, 0)
-  row.profit:SetWidth(104)
+  row.profit:SetPoint("RIGHT", -124, 0)
+  row.profit:SetWidth(100)
   row.profit:SetJustifyH("RIGHT")
-  row.map = button(row, "Map", 60, 20)
+  row.ahButton = button(row, "AH", 32, 20)
+  row.ahButton:SetPoint("RIGHT", -88, 0)
+  row.ahButton:SetScript("OnClick", function()
+    if row.recipe and SPP.VanillaScanner and SPP.VanillaScanner.SearchRecipeReagents then
+      local _, message = SPP.VanillaScanner:SearchRecipeReagents(row.recipe)
+      if message then print("|cff75c94fCole:|r " .. message) end
+    end
+  end)
+  row.ahButton:SetScript("OnEnter", function(btn)
+    GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+    GameTooltip:SetText("Search Reagents at Auction House", 1, 1, 1)
+    GameTooltip:AddLine("Opens all non-vendor reagents for this recipe in one Auction House list.", 1, 0.82, 0, true)
+    GameTooltip:Show()
+  end)
+  row.ahButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  row.queueButton = button(row, "+", 24, 20)
+  row.queueButton:SetPoint("RIGHT", -60, 0)
+  row.queueButton:SetScript("OnClick", function()
+    if not row.recipe or not SPP.CraftList then return end
+    local reagents = {}
+    local raw = row.recipe[SPP.R.REAGENTS] or {}
+    for i = 1, #raw, 2 do
+      table.insert(reagents, { itemId = raw[i], quantity = raw[i + 1], name = SPP.Data:GetItemName(raw[i]) })
+    end
+    local _, message = SPP.CraftList:AddRecipe({
+      spellId = row.recipe[SPP.R.SPELL],
+      name = row.recipe[SPP.R.NAME],
+      crafts = 1,
+      icon = recipeIcon(row.recipe),
+      reagents = reagents
+    }, "trade")
+    if message then print("|cff75c94fCole:|r " .. message) end
+  end)
+  row.queueButton:SetScript("OnEnter", function(btn)
+    GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+    GameTooltip:SetText("Add to Craft List", 1, 1, 1)
+    GameTooltip:AddLine("Adds 1x of this recipe to your Craft List.", 1, 0.82, 0, true)
+    GameTooltip:Show()
+  end)
+  row.queueButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  row.map = button(row, "Map", 54, 20)
   row.map:SetPoint("RIGHT", -2, 0)
   row.map:SetScript("OnClick", function()
     local ok, message = SPP.Map:OpenRecipeSources(row.recipe, SPP.UI.expansion, SPP.UI.phase, row.map)
@@ -409,44 +577,52 @@ function SPP.UI:CreatePlanRow(parent, index)
   row:SetHeight(52)
   row:SetFrameLevel(parent:GetFrameLevel() + 1)
   row:SetPoint("TOPLEFT", 8, -30 - ((index - 1) * 58))
-  row:SetPoint("TOPRIGHT", -8, -30 - ((index - 1) * 58))
+  row:SetPoint("TOPRIGHT", -18, -30 - ((index - 1) * 58))
   row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+  row.background = row:CreateTexture(nil, "BACKGROUND")
+  row.background:SetAllPoints()
+  row.background:SetTexture("Interface\\Buttons\\WHITE8X8")
+  if index % 2 == 0 then
+    row.background:SetVertexColor(0.095, 0.105, 0.12, 0.62)
+  else
+    row.background:SetVertexColor(0.06, 0.068, 0.08, 0.62)
+  end
   row.skill = label(row, "")
   row.skill:SetPoint("LEFT", 34, 0)
   row.skill:SetWidth(58)
   constrainFontString(row.skill, 14, 1, false)
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(26, 26)
-  row.icon:SetPoint("LEFT", 3, 0)
+  row.icon:SetPoint("LEFT", 4, 0)
   row.name = label(row, "")
   row.name:SetPoint("TOPLEFT", 94, -3)
-  row.name:SetPoint("TOPRIGHT", -199, -3)
+  row.name:SetPoint("TOPRIGHT", -208, -3)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 14, 1, false)
   row.materials = label(row, "", "GameFontDisableSmall")
   row.materials:SetPoint("TOPLEFT", 94, -20)
-  row.materials:SetPoint("TOPRIGHT", -199, -20)
+  row.materials:SetPoint("TOPRIGHT", -208, -20)
   row.materials:SetJustifyH("LEFT")
-  row.materials:SetTextColor(0.68, 0.74, 0.68)
+  row.materials:SetTextColor(0.72, 0.76, 0.78)
   constrainFontString(row.materials, 28, 2, true)
   row.crafts = label(row, "")
-  row.crafts:SetPoint("RIGHT", -151, 0)
+  row.crafts:SetPoint("RIGHT", -160, 0)
   row.crafts:SetWidth(42)
   row.crafts:SetJustifyH("RIGHT")
   constrainFontString(row.crafts, 14, 1, false)
   row.time = label(row, "")
-  row.time:SetPoint("RIGHT", -99, 0)
+  row.time:SetPoint("RIGHT", -108, 0)
   row.time:SetWidth(48)
   row.time:SetJustifyH("RIGHT")
   constrainFontString(row.time, 14, 1, false)
   row.cost = label(row, "")
-  row.cost:SetPoint("TOPRIGHT", -5, -5)
-  row.cost:SetWidth(90)
+  row.cost:SetPoint("TOPRIGHT", -6, -5)
+  row.cost:SetWidth(100)
   row.cost:SetJustifyH("RIGHT")
   constrainFontString(row.cost, 14, 1, false)
   row.flags = label(row, "", "GameFontDisableSmall")
-  row.flags:SetPoint("BOTTOMRIGHT", -5, 5)
-  row.flags:SetWidth(94)
+  row.flags:SetPoint("BOTTOMRIGHT", -6, 5)
+  row.flags:SetWidth(100)
   row.flags:SetJustifyH("RIGHT")
   constrainFontString(row.flags, 12, 1, false)
   row:SetScript("OnEnter", function(self)
@@ -502,8 +678,11 @@ function SPP.UI:CreatePlanRow(parent, index)
   end)
   row:SetScript("OnLeave", function() GameTooltip:Hide() end)
   row:SetScript("OnClick", function(self)
-    if self.step and self.step.acquisitionKind then
+    if not self.step then return end
+    if self.step.acquisitionKind then
       SPP.UI:ShowRecipeOptions(self.step.recipe)
+    elseif SPP.Companion and SPP.Companion.SelectRecipeInWindow then
+      SPP.Companion:SelectRecipeInWindow(self.step.recipe, SPP.Companion.activeMode or "trade")
     end
   end)
   row:Hide()
@@ -513,23 +692,32 @@ end
 function SPP.UI:CreateShoppingRow(parent, index)
   local row = CreateFrame("Button", nil, parent)
   row:SetHeight(32)
-  row:SetPoint("TOPLEFT", 5, -72 - ((index - 1) * 34))
-  row:SetPoint("TOPRIGHT", -5, -72 - ((index - 1) * 34))
+  row:SetPoint("TOPLEFT", 8, -74 - ((index - 1) * 34))
+  row:SetPoint("TOPRIGHT", -18, -74 - ((index - 1) * 34))
   row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+  row.background = row:CreateTexture(nil, "BACKGROUND")
+  row.background:SetAllPoints()
+  row.background:SetTexture("Interface\\Buttons\\WHITE8X8")
+  if index % 2 == 0 then
+    row.background:SetVertexColor(0.095, 0.105, 0.12, 0.58)
+  else
+    row.background:SetVertexColor(0.06, 0.068, 0.08, 0.58)
+  end
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(24, 24)
-  row.icon:SetPoint("LEFT", 3, 0)
+  row.icon:SetPoint("LEFT", 4, 0)
   row.name = label(row, "")
-  row.name:SetPoint("LEFT", 33, 0)
-  row.name:SetPoint("RIGHT", -128, 0)
+  row.name:SetPoint("LEFT", 34, 0)
+  row.name:SetPoint("RIGHT", -136, 0)
   row.name:SetJustifyH("LEFT")
+  constrainFontString(row.name, 26, 1, false)
   row.quantity = label(row, "")
-  row.quantity:SetPoint("RIGHT", -88, 0)
+  row.quantity:SetPoint("RIGHT", -96, 0)
   row.quantity:SetWidth(38)
   row.quantity:SetJustifyH("RIGHT")
   row.cost = label(row, "")
   row.cost:SetPoint("RIGHT", -6, 0)
-  row.cost:SetWidth(84)
+  row.cost:SetWidth(90)
   row.cost:SetJustifyH("RIGHT")
   row:SetScript("OnEnter", function(self)
     local material = self.material
@@ -995,7 +1183,7 @@ function SPP.UI:Create()
 
   local frame = CreateFrame("Frame", "ColeProfessionPlannerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
   self.frame = frame
-  frame:SetSize(1050, 620)
+  frame:SetSize(1110, 652)
   local savedPos = ColeProfessionPlannerDB and ColeProfessionPlannerDB.windowPos
   if type(savedPos) == "table" and savedPos.point and savedPos.x and savedPos.y then
     frame:SetPoint(savedPos.point, UIParent, savedPos.relativePoint or savedPos.point, savedPos.x, savedPos.y)
@@ -1032,27 +1220,47 @@ function SPP.UI:Create()
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 24,
     insets = { left = 8, right = 8, top = 8, bottom = 8 }
   })
-  frame:SetBackdropColor(0.025, 0.03, 0.025, 1)
-  frame:SetBackdropBorderColor(0.45, 0.48, 0.42, 1)
+  frame:SetBackdropColor(0.035, 0.04, 0.048, 1)
+  frame:SetBackdropBorderColor(0.50, 0.44, 0.30, 1)
   local background = frame:CreateTexture(nil, "BACKGROUND")
   background:SetPoint("TOPLEFT", 9, -9)
   background:SetPoint("BOTTOMRIGHT", -9, 9)
   background:SetTexture("Interface\\Buttons\\WHITE8X8")
-  background:SetVertexColor(0.025, 0.03, 0.025, 0.97)
+  background:SetVertexColor(0.038, 0.044, 0.054, 0.98)
   self.background = background
+
+  -- Modern top header banner with Cole emblem
+  local headerBanner = frame:CreateTexture(nil, "ARTWORK")
+  headerBanner:SetPoint("TOPLEFT", 10, -10)
+  headerBanner:SetPoint("TOPRIGHT", -10, -10)
+  headerBanner:SetHeight(38)
+  headerBanner:SetTexture("Interface\\Buttons\\WHITE8X8")
+  headerBanner:SetVertexColor(0.085, 0.095, 0.115, 0.96)
+  local headerLine = frame:CreateTexture(nil, "OVERLAY")
+  headerLine:SetPoint("TOPLEFT", 10, -48)
+  headerLine:SetPoint("TOPRIGHT", -10, -48)
+  headerLine:SetHeight(1)
+  headerLine:SetTexture("Interface\\Buttons\\WHITE8X8")
+  headerLine:SetVertexColor(0.50, 0.42, 0.24, 0.85)
+
+  local emblem = frame:CreateTexture(nil, "OVERLAY")
+  emblem:SetSize(26, 26)
+  emblem:SetPoint("TOPLEFT", 18, -16)
+  emblem:SetTexture("Interface\\AddOns\\ColeProfessionPlanner\\Media\\ColeIcon.tga")
+
   frame:Hide()
   if UISpecialFrames then table.insert(UISpecialFrames, "ColeProfessionPlannerFrame") end
 
   local title = label(frame, "Cole Profession Planner", "GameFontNormalLarge")
-  title:SetPoint("TOPLEFT", 18, -17)
+  title:SetPoint("LEFT", emblem, "RIGHT", 9, 0)
   local clientBadge = CreateFrame("Frame", nil, frame)
   clientBadge:SetSize(280, 18)
-  clientBadge:SetPoint("TOPRIGHT", -42, -18)
+  clientBadge:SetPoint("TOPRIGHT", -44, -20)
   clientBadge:EnableMouse(true)
   self.clientLabel = label(clientBadge, formatClientBadge(client))
   self.clientLabel:SetPoint("RIGHT", 0, 0)
   self.clientLabel:SetJustifyH("RIGHT")
-  self.clientLabel:SetTextColor(0.55, 0.85, 0.45)
+  self.clientLabel:SetTextColor(0.55, 0.88, 0.50)
   clientBadge:SetScript("OnEnter", function(badge)
     local currentClient = SPP.Client:GetInfo()
     GameTooltip:SetOwner(badge, "ANCHOR_BOTTOM")
@@ -1067,20 +1275,25 @@ function SPP.UI:Create()
   clientBadge:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.clientBadge = clientBadge
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", -5, -5)
+  close:SetPoint("TOPRIGHT", -6, -6)
 
-  self.planTab = button(frame, "Planner", 100, 24)
-  self.planTab:SetPoint("TOPLEFT", 18, -48)
-  self.browserTab = button(frame, "Recipe library", 112, 24)
-  self.browserTab:SetPoint("LEFT", self.planTab, "RIGHT", 4, 0)
+  -- Navigation tabs + active tab gold indicator + AH actions bar
+  self.planTab = button(frame, "Planner", 104, 24)
+  self.planTab:SetPoint("TOPLEFT", 18, -56)
+  self.browserTab = button(frame, "Recipe Library", 122, 24)
+  self.browserTab:SetPoint("LEFT", self.planTab, "RIGHT", 6, 0)
   self.planTab:SetScript("OnClick", function() SPP.UI:SetMode("planner") end)
   self.browserTab:SetScript("OnClick", function() SPP.UI:SetMode("browser") end)
+  self.tabIndicator = frame:CreateTexture(nil, "OVERLAY")
+  self.tabIndicator:SetHeight(2)
+  self.tabIndicator:SetTexture("Interface\\Buttons\\WHITE8X8")
+  self.tabIndicator:SetVertexColor(1, 0.82, 0, 1)
 
   self.provider = label(frame, "")
-  self.provider:SetPoint("TOPRIGHT", -286, -55)
-  self.provider:SetTextColor(0.55, 0.75, 1)
-  self.fullScanButton = button(frame, "Scan Full AH", 104, 24)
-  self.fullScanButton:SetPoint("TOPRIGHT", -176, -48)
+  self.provider:SetPoint("TOPRIGHT", -294, -63)
+  self.provider:SetTextColor(0.62, 0.82, 1)
+  self.fullScanButton = button(frame, "Scan Full AH", 106, 24)
+  self.fullScanButton:SetPoint("TOPRIGHT", -180, -56)
   self.fullScanButton:SetScript("OnClick", function()
     local ok, message
     if SPP.VanillaScanner and SPP.VanillaScanner:IsScanning() then
@@ -1093,13 +1306,13 @@ function SPP.UI:Create()
   end)
   self.fullScanButton:SetScript("OnEnter", function(control)
     GameTooltip:SetOwner(control, "ANCHOR_BOTTOM")
-    GameTooltip:SetText("Scan entire Auction House")
-    GameTooltip:AddLine("Updates prices for all recipes, craft pages, profit margins, and item tooltips without Auctionator.", 1, 1, 1, true)
+    GameTooltip:SetText("Full Auction House Scan", 1, 1, 1)
+    GameTooltip:AddLine("Updates prices for all recipes, craft pages, profit margins, and item tooltips.", 1, 0.82, 0, true)
     GameTooltip:Show()
   end)
   self.fullScanButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  self.refreshPricesButton = button(frame, "Refresh range prices", 154, 24)
-  self.refreshPricesButton:SetPoint("TOPRIGHT", -18, -48)
+  self.refreshPricesButton = button(frame, "Refresh Range", 156, 24)
+  self.refreshPricesButton:SetPoint("TOPRIGHT", -18, -56)
   self.refreshPricesButton:SetScript("OnClick", function()
     local refreshPlan, buildMessage = self:BuildFullRefreshPlan()
     local ok, message
@@ -1113,86 +1326,141 @@ function SPP.UI:Create()
   end)
   self.refreshPricesButton:SetScript("OnEnter", function(control)
     GameTooltip:SetOwner(control, "ANCHOR_BOTTOM")
-    GameTooltip:SetText("Refresh prices for the selected range")
-    GameTooltip:AddLine("Scans materials and unknown recipe items only for recipes that can give skill between From and To.", 1, 1, 1, true)
+    GameTooltip:SetText("Refresh Range Prices", 1, 1, 1)
+    GameTooltip:AddLine("Scans materials and recipes for the selected From/To skill range.", 1, 0.82, 0, true)
     GameTooltip:Show()
   end)
   self.refreshPricesButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.refreshPricesButton:SetEnabled(true)
 
-  self.browserPanel = CreateFrame("Frame", nil, frame)
-  self.browserPanel:SetPoint("TOPLEFT", 16, -82)
+  -- Slim scan progress strip under toolbar (shown while scanning AH)
+  self.scanBar = CreateFrame("Frame", nil, frame)
+  self.scanBar:SetPoint("TOPLEFT", 18, -83)
+  self.scanBar:SetPoint("TOPRIGHT", -18, -83)
+  self.scanBar:SetHeight(4)
+  self.scanBar.bg = self.scanBar:CreateTexture(nil, "BACKGROUND")
+  self.scanBar.bg:SetAllPoints()
+  self.scanBar.bg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  self.scanBar.bg:SetVertexColor(0.14, 0.16, 0.20, 0.9)
+  self.scanBar.fill = self.scanBar:CreateTexture(nil, "ARTWORK")
+  self.scanBar.fill:SetPoint("TOPLEFT", 0, 0)
+  self.scanBar.fill:SetPoint("BOTTOMLEFT", 0, 0)
+  self.scanBar.fill:SetWidth(1)
+  self.scanBar.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+  self.scanBar.fill:SetVertexColor(0.35, 0.82, 0.45, 1)
+  self.scanBar:Hide()
+
+  -- Recipe Library card (modern search box, quick filters, sort modes, Craft Cost + Profit, AH/+/Map actions, scrollbar)
+  self.browserPanel = createCard(frame)
+  self.browserPanel:SetPoint("TOPLEFT", 16, -90)
   self.browserPanel:SetPoint("BOTTOMRIGHT", -16, 16)
   self.browserPanel:EnableMouseWheel(true)
   self.browserPanel:SetScript("OnMouseWheel", function(_, delta)
     local count = #(self.filtered or {})
-    self.offset = math.max(0, math.min(math.max(0, count - 12), self.offset - delta * 3))
+    self.offset = math.max(0, math.min(math.max(0, count - 13), self.offset - delta * 3))
     self:UpdateBrowserRows()
   end)
-  self.search = editBox(self.browserPanel, 154, false)
-  self.search:SetPoint("TOPLEFT", 4, -2)
+  local browserTopBg = self.browserPanel:CreateTexture(nil, "ARTWORK")
+  browserTopBg:SetPoint("TOPLEFT", 3, -3)
+  browserTopBg:SetPoint("TOPRIGHT", -3, -3)
+  browserTopBg:SetHeight(34)
+  browserTopBg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  browserTopBg:SetVertexColor(0.10, 0.11, 0.135, 0.95)
+
+  self.search = searchBox(self.browserPanel, 194)
+  self.search:SetPoint("TOPLEFT", 12, -9)
   self.search:SetScript("OnTextChanged", function() self.offset = 0 self:UpdateBrowser() end)
   self.search:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
   self.search:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
+
+  self.browserFilter = self.browserFilter or "all"
+  local function setBrowserFilter(filterKey)
+    self.browserFilter = filterKey
+    self.offset = 0
+    self:UpdateBrowser()
+  end
+  self.filterAllBtn = button(self.browserPanel, "All", 46, 22)
+  self.filterAllBtn:SetPoint("LEFT", self.search, "RIGHT", 8, 0)
+  self.filterAllBtn:SetScript("OnClick", function() setBrowserFilter("all") end)
+  self.filterKnownBtn = button(self.browserPanel, "Known", 60, 22)
+  self.filterKnownBtn:SetPoint("LEFT", self.filterAllBtn, "RIGHT", 4, 0)
+  self.filterKnownBtn:SetScript("OnClick", function() setBrowserFilter("known") end)
+  self.filterProfitBtn = button(self.browserPanel, "Profitable", 78, 22)
+  self.filterProfitBtn:SetPoint("LEFT", self.filterKnownBtn, "RIGHT", 4, 0)
+  self.filterProfitBtn:SetScript("OnClick", function() setBrowserFilter("profitable") end)
+
   self.browserSort = self.browserSort or "skill"
-  self.browserSortButton = button(self.browserPanel, "Sort: Skill", 84, 22)
-  self.browserSortButton:SetPoint("LEFT", self.search, "RIGHT", 6, 0)
+  self.browserSortButton = button(self.browserPanel, "Sort: Skill", 92, 22)
+  self.browserSortButton:SetPoint("TOPRIGHT", -12, -9)
   self.browserSortButton:SetScript("OnClick", function(control)
-    self.browserSort = self.browserSort == "profit" and "skill" or "profit"
-    control:SetText(self.browserSort == "profit" and "Sort: Profit" or "Sort: Skill")
+    if self.browserSort == "skill" then
+      self.browserSort = "profit"
+      control:SetText("Sort: Profit")
+    elseif self.browserSort == "profit" then
+      self.browserSort = "cost"
+      control:SetText("Sort: Cost")
+    else
+      self.browserSort = "skill"
+      control:SetText("Sort: Skill")
+    end
     self.offset = 0
     self:UpdateBrowser()
   end)
-  local rangeHeader = label(self.browserPanel, "Orange / Yellow / Green / Gray")
-  rangeHeader:SetPoint("TOPLEFT", 256, -7)
-  rangeHeader:SetSize(174, 18)
-  rangeHeader:SetJustifyH("LEFT")
-  local sourceHeader = label(self.browserPanel, "Source")
-  sourceHeader:SetPoint("TOPLEFT", 440, -7)
-  sourceHeader:SetSize(250, 18)
-  sourceHeader:SetJustifyH("LEFT")
-  local profitHeader = label(self.browserPanel, "Net profit")
-  profitHeader:SetPoint("TOPRIGHT", -76, -7)
-  profitHeader:SetSize(104, 18)
-  profitHeader:SetJustifyH("RIGHT")
-  self.recipeRows = {}
-  for i = 1, 12 do self.recipeRows[i] = self:CreateRecipeRow(self.browserPanel, i) end
-  self.browserCount = label(self.browserPanel, "")
-  self.browserCount:SetPoint("BOTTOMLEFT", 6, 1)
 
+  local recipeColHeader = label(self.browserPanel, "Recipe", "GameFontNormalSmall")
+  recipeColHeader:SetPoint("TOPLEFT", 44, -44)
+  local rangeHeader = label(self.browserPanel, "Orange / Yellow / Green / Gray", "GameFontNormalSmall")
+  rangeHeader:SetPoint("TOPLEFT", 256, -44)
+  rangeHeader:SetSize(174, 16)
+  rangeHeader:SetJustifyH("LEFT")
+  local sourceHeader = label(self.browserPanel, "Source", "GameFontNormalSmall")
+  sourceHeader:SetPoint("TOPLEFT", 440, -44)
+  sourceHeader:SetSize(220, 16)
+  sourceHeader:SetJustifyH("LEFT")
+  local craftCostHeader = label(self.browserPanel, "Craft Cost", "GameFontNormalSmall")
+  craftCostHeader:SetPoint("TOPRIGHT", -248, -44)
+  craftCostHeader:SetSize(94, 16)
+  craftCostHeader:SetJustifyH("RIGHT")
+  local profitHeader = label(self.browserPanel, "Net Profit", "GameFontNormalSmall")
+  profitHeader:SetPoint("TOPRIGHT", -144, -44)
+  profitHeader:SetSize(100, 16)
+  profitHeader:SetJustifyH("RIGHT")
+  local actionHeader = label(self.browserPanel, "Actions", "GameFontNormalSmall")
+  actionHeader:SetPoint("TOPRIGHT", -30, -44)
+  actionHeader:SetSize(90, 16)
+  actionHeader:SetJustifyH("RIGHT")
+
+  self.recipeRows = {}
+  for i = 1, 13 do self.recipeRows[i] = self:CreateRecipeRow(self.browserPanel, i) end
+  self.browserScrollBar = createSlimScrollBar(self.browserPanel, -62, 28, function(newOffset)
+    self.offset = newOffset
+    self:UpdateBrowserRows()
+  end)
+  self.browserCount = label(self.browserPanel, "", "GameFontDisableSmall")
+  self.browserCount:SetPoint("BOTTOMLEFT", 12, 8)
+
+  -- Main Planner 3-Card Layout
   self.planPanel = CreateFrame("Frame", nil, frame)
-  self.planPanel:SetPoint("TOPLEFT", 16, -82)
+  self.planPanel:SetPoint("TOPLEFT", 16, -90)
   self.planPanel:SetPoint("BOTTOMRIGHT", -16, 16)
 
-  self.settingsPanel = CreateFrame("Frame", nil, self.planPanel)
+  self.settingsPanel = createCard(self.planPanel, "Settings")
   self.settingsPanel:SetPoint("TOPLEFT")
   self.settingsPanel:SetPoint("BOTTOMLEFT")
-  self.settingsPanel:SetWidth(220)
-  local settingsSeparator = self.planPanel:CreateTexture(nil, "BORDER")
-  settingsSeparator:SetPoint("TOPLEFT", self.settingsPanel, "TOPRIGHT", 2, 0)
-  settingsSeparator:SetPoint("BOTTOMLEFT", self.settingsPanel, "BOTTOMRIGHT", 2, 0)
-  settingsSeparator:SetWidth(1)
-  settingsSeparator:SetTexture("Interface\\Buttons\\WHITE8X8")
-  settingsSeparator:SetVertexColor(0.28, 0.32, 0.27, 0.8)
+  self.settingsPanel:SetWidth(246)
 
-  self.shoppingPanel = CreateFrame("Frame", nil, self.planPanel)
+  self.shoppingPanel = createCard(self.planPanel, "Shopping List")
   self.shoppingPanel:SetPoint("TOPRIGHT")
   self.shoppingPanel:SetPoint("BOTTOMRIGHT")
-  self.shoppingPanel:SetWidth(278)
+  self.shoppingPanel:SetWidth(312)
   self.shoppingPanel:EnableMouseWheel(true)
   self.shoppingPanel:SetScript("OnMouseWheel", function(_, delta)
     local count = self.shoppingRowsData and #self.shoppingRowsData or 0
     self.shoppingOffset = math.max(0, math.min(math.max(0, count - VISIBLE_SHOPPING_ROWS), self.shoppingOffset - delta * 3))
     self:UpdateShoppingRows()
   end)
-  local shoppingSeparator = self.planPanel:CreateTexture(nil, "BORDER")
-  shoppingSeparator:SetPoint("TOPRIGHT", self.shoppingPanel, "TOPLEFT", -2, 0)
-  shoppingSeparator:SetPoint("BOTTOMRIGHT", self.shoppingPanel, "BOTTOMLEFT", -2, 0)
-  shoppingSeparator:SetWidth(1)
-  shoppingSeparator:SetTexture("Interface\\Buttons\\WHITE8X8")
-  shoppingSeparator:SetVertexColor(0.28, 0.32, 0.27, 0.8)
 
-  self.routePanel = CreateFrame("Frame", nil, self.planPanel)
+  self.routePanel = createCard(self.planPanel, "Leveling Route")
   self.routePanel:SetPoint("TOPLEFT", self.settingsPanel, "TOPRIGHT", 8, 0)
   self.routePanel:SetPoint("BOTTOMRIGHT", self.shoppingPanel, "BOTTOMLEFT", -8, 0)
   self.routePanel:EnableMouseWheel(true)
@@ -1202,13 +1470,10 @@ function SPP.UI:Create()
     self:UpdatePlanRows()
   end)
 
-  local settingsTitle = label(self.settingsPanel, "Plan profession", "GameFontNormal")
-  settingsTitle:SetPoint("TOPLEFT", 10, -8)
-
   local professionValues = function()
     return SPP.Client:GetProfessionChoices()
   end
-  self.professionMenu = dropdown(self.settingsPanel, 145, professionValues, function(value)
+  self.professionMenu = dropdown(self.settingsPanel, 168, professionValues, function(value)
     self.plan = nil
     self.profession = value
     self.skill = 1
@@ -1217,7 +1482,7 @@ function SPP.UI:Create()
     self.offset, self.planOffset, self.shoppingOffset = 0, 0, 0
     self:Refresh()
   end)
-  positionDropdown(self.professionMenu, self.settingsPanel, 38, -31)
+  positionDropdown(self.professionMenu, self.settingsPanel, 36, -38)
   local selectedProfessionLabel = "Alchemy"
   for _, choice in ipairs(professionChoices) do
     if choice.value == self.profession then selectedProfessionLabel = choice.label break end
@@ -1225,7 +1490,7 @@ function SPP.UI:Create()
   self:SetDropdownSelection(self.professionMenu, self.profession, selectedProfessionLabel)
   self.openProfessionButton = CreateFrame("Button", nil, self.settingsPanel, "UIPanelButtonTemplate")
   self.openProfessionButton:SetSize(26, 26)
-  self.openProfessionButton:SetPoint("TOPLEFT", 8, -32)
+  self.openProfessionButton:SetPoint("TOPLEFT", 12, -39)
   self.openProfessionIcon = self.openProfessionButton:CreateTexture(nil, "ARTWORK")
   self.openProfessionIcon:SetSize(18, 18)
   self.openProfessionIcon:SetPoint("CENTER")
@@ -1242,9 +1507,9 @@ function SPP.UI:Create()
   self.openProfessionButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self:UpdateProfessionButton()
 
-  local yShift = client.isForever and 72 or 0
+  local yShift = client.isForever and 68 or 0
   if not client.isForever then
-    self.expansionMenu = dropdown(self.settingsPanel, 174, function() return EXPANSIONS end, function(value)
+    self.expansionMenu = dropdown(self.settingsPanel, 198, function() return EXPANSIONS end, function(value)
       self.expansion = value
       self.phase = SPP.Client:GetDefaultPhase(value)
       if self.phaseMenu then
@@ -1253,10 +1518,10 @@ function SPP.UI:Create()
       self.offset, self.plan = 0, nil
       self:Refresh()
     end)
-    positionDropdown(self.expansionMenu, self.settingsPanel, 0, -70)
+    positionDropdown(self.expansionMenu, self.settingsPanel, 4, -74)
     self:SetDropdownSelection(self.expansionMenu, self.expansion, EXPANSIONS[self.expansion])
 
-    self.phaseMenu = dropdown(self.settingsPanel, 174, function()
+    self.phaseMenu = dropdown(self.settingsPanel, 198, function()
       local maxPhase = self.expansion == 1 and 6 or self.expansion == 2 and 5 or 4
       local values = {}
       for phase = 1, maxPhase do table.insert(values, { value = phase, label = phaseLabel(self.expansion, phase) }) end
@@ -1266,7 +1531,7 @@ function SPP.UI:Create()
       self.offset, self.plan = 0, nil
       self:Refresh()
     end)
-    positionDropdown(self.phaseMenu, self.settingsPanel, 0, -105)
+    positionDropdown(self.phaseMenu, self.settingsPanel, 4, -108)
     self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
   else
     self.expansionMenu = nil
@@ -1274,30 +1539,37 @@ function SPP.UI:Create()
   end
 
   local fromLabel = label(self.settingsPanel, "From")
-  fromLabel:SetPoint("TOPLEFT", 10, -151 + yShift)
-  self.fromBox = editBox(self.settingsPanel, 50, true)
-  self.fromBox:SetPoint("LEFT", fromLabel, "RIGHT", 7, 0)
+  fromLabel:SetPoint("TOPLEFT", 12, -150 + yShift)
+  self.fromBox = editBox(self.settingsPanel, 48, true)
+  self.fromBox:SetPoint("LEFT", fromLabel, "RIGHT", 6, 0)
   self.fromBox:SetText(self.plan and self.plan.fromSkill or self.skill)
   self.fromBox:SetScript("OnEnterPressed", function(control) control:ClearFocus() self:BuildPlan() end)
   self.fromBox:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
   local toLabel = label(self.settingsPanel, "To")
-  toLabel:SetPoint("LEFT", self.fromBox, "RIGHT", 14, 0)
-  self.toBox = editBox(self.settingsPanel, 50, true)
-  self.toBox:SetPoint("LEFT", toLabel, "RIGHT", 7, 0)
+  toLabel:SetPoint("LEFT", self.fromBox, "RIGHT", 10, 0)
+  self.toBox = editBox(self.settingsPanel, 48, true)
+  self.toBox:SetPoint("LEFT", toLabel, "RIGHT", 6, 0)
   self.toBox:SetText(self.plan and self.plan.toSkill or client.maxSkill)
   self.toBox:SetScript("OnEnterPressed", function(control) control:ClearFocus() self:BuildPlan() end)
   self.toBox:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
+  self.maxRangeButton = button(self.settingsPanel, "Max", 38, 22)
+  self.maxRangeButton:SetPoint("LEFT", self.toBox, "RIGHT", 6, 0)
+  self.maxRangeButton:SetScript("OnClick", function()
+    local cap = self.expansion == 1 and 300 or 375
+    self:SyncProfessionSkill(true)
+    if self.toBox then self.toBox:SetText(tostring(cap)) end
+  end)
 
-  local modeLabel = label(self.settingsPanel, "Calculation mode")
-  modeLabel:SetPoint("TOPLEFT", 10, -184 + yShift)
-  self.routeModeMenu = dropdown(self.settingsPanel, 174, function() return ROUTE_MODES end, function(value)
+  local modeLabel = label(self.settingsPanel, "Calculation mode", "GameFontNormalSmall")
+  modeLabel:SetPoint("TOPLEFT", 12, -182 + yShift)
+  self.routeModeMenu = dropdown(self.settingsPanel, 198, function() return ROUTE_MODES end, function(value)
     self.routeMode = value == "fast" and "fast" or "economy"
     ColeProfessionPlannerDB.routeMode = self.routeMode
     self.plan, self.planMessage = nil, nil
     self.planOffset, self.shoppingOffset = 0, 0
     self:Refresh()
   end)
-  positionDropdown(self.routeModeMenu, self.settingsPanel, 0, -199 + yShift)
+  positionDropdown(self.routeModeMenu, self.settingsPanel, 4, -197 + yShift)
   self:SetDropdownSelection(self.routeModeMenu, self.routeMode,
     self.routeMode == "fast" and ROUTE_MODES[1].label or ROUTE_MODES[2].label)
   local hookOrSet = self.routeModeMenu.HookScript or self.routeModeMenu.SetScript
@@ -1310,13 +1582,63 @@ function SPP.UI:Create()
   end)
   hookOrSet(self.routeModeMenu, "OnLeave", function() GameTooltip:Hide() end)
 
+  -- Vendor discount dropdown right in the Settings sidebar
+  local discountLabel = label(self.settingsPanel, "Vendor discount", "GameFontNormalSmall")
+  discountLabel:SetPoint("TOPLEFT", 12, -230 + yShift)
+  local function discountChoices()
+    local activeAuto = SPP.Data and SPP.Data.GetVendorDiscountInfo and SPP.Data:GetVendorDiscountInfo() or 0
+    if client.isForever then
+      return {
+        { value = "auto", label = string.format("Auto (-%d%%)", activeAuto) },
+        { value = 0, label = "0% (Base)" },
+        { value = 10, label = "-10% (Honored)" },
+        { value = 20, label = "-20% (Honored + Rank 3)" }
+      }
+    end
+    return {
+      { value = "auto", label = string.format("Auto (-%d%%)", activeAuto) },
+      { value = 0, label = "0% (Neutral)" },
+      { value = 5, label = "-5% (Friendly)" },
+      { value = 10, label = "-10% (Honored)" },
+      { value = 15, label = "-15% (Revered)" },
+      { value = 20, label = "-20% (Exalted)" }
+    }
+  end
+  local function currentDiscountLabel()
+    local saved = ColeProfessionPlannerDB and ColeProfessionPlannerDB.vendorDiscount
+    local active = SPP.Data and SPP.Data.GetVendorDiscountInfo and SPP.Data:GetVendorDiscountInfo() or 0
+    if saved == nil then return string.format("Auto (-%d%%)", active) end
+    if saved == 0 then return "0% (Base)" end
+    return string.format("-%d%%", saved)
+  end
+  self.discountMenu = dropdown(self.settingsPanel, 198, discountChoices, function(value)
+    if value == "auto" then
+      ColeProfessionPlannerDB.vendorDiscount = nil
+    else
+      ColeProfessionPlannerDB.vendorDiscount = tonumber(value)
+    end
+    SPP.Price:ClearCache()
+    self:SetDropdownSelection(self.discountMenu, value, currentDiscountLabel())
+    if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+    if self.plan and not self.plan.priceDiscovery then
+      self:BuildPlan()
+    else
+      self:Refresh()
+    end
+  end)
+  positionDropdown(self.discountMenu, self.settingsPanel, 4, -245 + yShift)
+  self:SetDropdownSelection(self.discountMenu,
+    (ColeProfessionPlannerDB and ColeProfessionPlannerDB.vendorDiscount ~= nil) and ColeProfessionPlannerDB.vendorDiscount or "auto",
+    currentDiscountLabel())
+
+  local cbShift = yShift - 44
   self.useBags = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.useBags:SetSize(24, 24)
-  self.useBags:SetPoint("TOPLEFT", 7, -240 + yShift)
+  self.useBags:SetSize(22, 22)
+  self.useBags:SetPoint("TOPLEFT", 10, -240 + cbShift)
   self.useBags:SetChecked(self.useBagsValue)
   self.useBagsLabel = label(self.settingsPanel, "Bags/bank")
-  self.useBagsLabel:SetPoint("LEFT", self.useBags, "RIGHT", 2, 0)
-  self.useBagsLabel:SetWidth(150)
+  self.useBagsLabel:SetPoint("LEFT", self.useBags, "RIGHT", 3, 0)
+  self.useBagsLabel:SetWidth(180)
   self.useBagsLabel:SetJustifyH("LEFT")
   self.useBags:SetScript("OnClick", function(control)
     local enabled = control:GetChecked() == true
@@ -1332,12 +1654,12 @@ function SPP.UI:Create()
   end)
   self.useBags:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.useAlts = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.useAlts:SetSize(24, 24)
-  self.useAlts:SetPoint("TOPLEFT", 7, -269 + yShift)
+  self.useAlts:SetSize(22, 22)
+  self.useAlts:SetPoint("TOPLEFT", 10, -264 + cbShift)
   self.useAlts:SetChecked(ColeProfessionPlannerDB.useAltInventory == true)
   self.useAltsLabel = label(self.settingsPanel, "Alts/banks")
-  self.useAltsLabel:SetPoint("LEFT", self.useAlts, "RIGHT", 2, 0)
-  self.useAltsLabel:SetWidth(150)
+  self.useAltsLabel:SetPoint("LEFT", self.useAlts, "RIGHT", 3, 0)
+  self.useAltsLabel:SetWidth(180)
   self.useAltsLabel:SetJustifyH("LEFT")
   self.useAlts:SetScript("OnClick", function(control)
     ColeProfessionPlannerDB.useAltInventory = control:GetChecked() == true
@@ -1352,11 +1674,11 @@ function SPP.UI:Create()
   end)
   self.useAlts:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.includeRareRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.includeRareRecipes:SetSize(24, 24)
-  self.includeRareRecipes:SetPoint("TOPLEFT", 7, -298 + yShift)
+  self.includeRareRecipes:SetSize(22, 22)
+  self.includeRareRecipes:SetPoint("TOPLEFT", 10, -288 + cbShift)
   self.includeRareRecipes:SetChecked(self.includeRareRecipesValue)
   self.includeRareRecipesLabel = label(self.settingsPanel, "Auction recipes")
-  self.includeRareRecipesLabel:SetPoint("LEFT", self.includeRareRecipes, "RIGHT", 2, 0)
+  self.includeRareRecipesLabel:SetPoint("LEFT", self.includeRareRecipes, "RIGHT", 3, 0)
   self.includeRareRecipes:SetScript("OnClick", function(control)
     local enabled = control:GetChecked() == true
     self.includeRareRecipesValue = enabled
@@ -1365,17 +1687,17 @@ function SPP.UI:Create()
   self.includeRareRecipes:SetScript("OnEnter", function(control)
     GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
     GameTooltip:SetText("Consider unknown recipes")
-    GameTooltip:AddLine("An unknown drop, quest or reputation recipe is used only after a fresh Auctionator scan confirms at least one copy for sale.", 1, 1, 1, true)
+    GameTooltip:AddLine("An unknown drop, quest or reputation recipe is used only after a fresh scan confirms at least one copy for sale.", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   self.includeRareRecipes:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.includeVendorRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.includeVendorRecipes:SetSize(24, 24)
-  self.includeVendorRecipes:SetPoint("TOPLEFT", 7, -327 + yShift)
+  self.includeVendorRecipes:SetSize(22, 22)
+  self.includeVendorRecipes:SetPoint("TOPLEFT", 10, -312 + cbShift)
   self.includeVendorRecipes:SetChecked(self.includeVendorRecipesValue)
   self.includeVendorRecipesLabel = label(self.settingsPanel, "Vendor trips")
-  self.includeVendorRecipesLabel:SetPoint("LEFT", self.includeVendorRecipes, "RIGHT", 2, 0)
+  self.includeVendorRecipesLabel:SetPoint("LEFT", self.includeVendorRecipes, "RIGHT", 3, 0)
   self.includeVendorRecipes:SetScript("OnClick", function(control)
     local enabled = control:GetChecked() == true
     self.includeVendorRecipesValue = enabled
@@ -1392,12 +1714,12 @@ function SPP.UI:Create()
   self.includeVendorRecipes:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.skipUnavailableProgression = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.skipUnavailableProgression:SetSize(24, 24)
-  self.skipUnavailableProgression:SetPoint("TOPLEFT", 7, -356 + yShift)
+  self.skipUnavailableProgression:SetSize(22, 22)
+  self.skipUnavailableProgression:SetPoint("TOPLEFT", 10, -336 + cbShift)
   self.skipUnavailableProgression:SetChecked(self.skipUnavailableProgressionValue)
   self.skipUnavailableProgressionLabel = label(self.settingsPanel, "Skip missing reqs")
-  self.skipUnavailableProgressionLabel:SetPoint("LEFT", self.skipUnavailableProgression, "RIGHT", 2, 0)
-  self.skipUnavailableProgressionLabel:SetWidth(150)
+  self.skipUnavailableProgressionLabel:SetPoint("LEFT", self.skipUnavailableProgression, "RIGHT", 3, 0)
+  self.skipUnavailableProgressionLabel:SetWidth(180)
   self.skipUnavailableProgressionLabel:SetJustifyH("LEFT")
   self.skipUnavailableProgression:SetScript("OnClick", function(control)
     local enabled = control:GetChecked() == true
@@ -1414,73 +1736,78 @@ function SPP.UI:Create()
   end)
   self.skipUnavailableProgression:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-  self.buildButton = button(self.settingsPanel, "Calculate route", 188, 28)
-  self.buildButton:SetPoint("TOPLEFT", 10, -393 + yShift)
+  self.buildButton = button(self.settingsPanel, "Calculate Route", 220, 28)
+  self.buildButton:SetPoint("TOPLEFT", 12, -368 + cbShift)
   self.buildButton:SetScript("OnClick", function() self:BuildPlan() end)
 
   self.totalLabel = label(self.settingsPanel, "")
-  self.totalLabel:SetPoint("TOPLEFT", 10, -435 + yShift)
-  self.totalLabel:SetWidth(190)
+  self.totalLabel:SetPoint("TOPLEFT", 12, -406 + cbShift)
+  self.totalLabel:SetWidth(220)
   self.totalLabel:SetJustifyH("LEFT")
   self.totalLabel:SetFontObject("GameFontNormal")
   self.selectionLabel = label(self.settingsPanel, "", "GameFontDisableSmall")
-  self.selectionLabel:SetPoint("TOPLEFT", 10, -458 + yShift)
-  self.selectionLabel:SetWidth(190)
+  self.selectionLabel:SetPoint("TOPLEFT", 12, -428 + cbShift)
+  self.selectionLabel:SetWidth(220)
   self.selectionLabel:SetJustifyH("LEFT")
   self.miningNote = label(self.settingsPanel, "")
-  self.miningNote:SetPoint("TOPLEFT", 10, -493 + yShift)
-  self.miningNote:SetWidth(190)
+  self.miningNote:SetPoint("BOTTOMLEFT", 12, 10)
+  self.miningNote:SetWidth(220)
   self.miningNote:SetJustifyH("LEFT")
   self:UpdateMiningNote()
 
-  local routeTitle = label(self.routePanel, "Leveling route", "GameFontNormal")
-  routeTitle:SetPoint("TOPLEFT", 8, -8)
-  local planSkillHeader = label(self.routePanel, "Skill")
-  planSkillHeader:SetPoint("TOPLEFT", 12, -34)
-  local planRecipeHeader = label(self.routePanel, "Recipe and materials")
-  planRecipeHeader:SetPoint("TOPLEFT", 102, -34)
-  local planCraftHeader = label(self.routePanel, "Crafts")
-  planCraftHeader:SetPoint("TOPRIGHT", -151, -34)
-  local planTimeHeader = label(self.routePanel, "Time")
-  planTimeHeader:SetPoint("TOPRIGHT", -101, -34)
-  local planCostHeader = label(self.routePanel, "Cost")
-  planCostHeader:SetPoint("TOPRIGHT", -8, -34)
+  self.routeCountLabel = label(self.routePanel, "", "GameFontDisableSmall")
+  self.routeCountLabel:SetPoint("TOPRIGHT", -12, -10)
+  local planSkillHeader = label(self.routePanel, "Skill", "GameFontNormalSmall")
+  planSkillHeader:SetPoint("TOPLEFT", 16, -36)
+  local planRecipeHeader = label(self.routePanel, "Recipe & Materials", "GameFontNormalSmall")
+  planRecipeHeader:SetPoint("TOPLEFT", 104, -36)
+  local planCraftHeader = label(self.routePanel, "Crafts", "GameFontNormalSmall")
+  planCraftHeader:SetPoint("TOPRIGHT", -174, -36)
+  local planTimeHeader = label(self.routePanel, "Time", "GameFontNormalSmall")
+  planTimeHeader:SetPoint("TOPRIGHT", -122, -36)
+  local planCostHeader = label(self.routePanel, "Cost", "GameFontNormalSmall")
+  planCostHeader:SetPoint("TOPRIGHT", -24, -36)
   self.planRows = {}
   for i = 1, VISIBLE_PLAN_ROWS do
     self.planRows[i] = self:CreatePlanRow(self.routePanel, i)
     self.planRows[i]:ClearAllPoints()
-    self.planRows[i]:SetPoint("TOPLEFT", 4, -48 - ((i - 1) * 58))
-    self.planRows[i]:SetPoint("TOPRIGHT", -4, -48 - ((i - 1) * 58))
+    self.planRows[i]:SetPoint("TOPLEFT", 8, -54 - ((i - 1) * 58))
+    self.planRows[i]:SetPoint("TOPRIGHT", -18, -54 - ((i - 1) * 58))
   end
+  self.planScrollBar = createSlimScrollBar(self.routePanel, -54, 28, function(newOffset)
+    self.planOffset = newOffset
+    self:UpdatePlanRows()
+  end)
   self.planError = label(self.routePanel, "")
-  self.planError:SetPoint("BOTTOMLEFT", 6, 2)
-  self.planError:SetPoint("BOTTOMRIGHT", -6, 2)
+  self.planError:SetPoint("BOTTOMLEFT", 10, 8)
+  self.planError:SetPoint("BOTTOMRIGHT", -10, 8)
   self.planError:SetTextColor(1, 0.35, 0.25)
 
-  local shoppingTitle = label(self.shoppingPanel, "Shopping list", "GameFontNormal")
-  shoppingTitle:SetPoint("TOPLEFT", 8, -8)
-  self.shoppingTotal = label(self.shoppingPanel, "")
-  self.shoppingTotal:SetPoint("TOPLEFT", 8, -29)
-  self.shoppingTotal:SetPoint("TOPRIGHT", -8, -29)
+  self.shoppingTotal = label(self.shoppingPanel, "", "GameFontHighlightSmall")
+  self.shoppingTotal:SetPoint("TOPLEFT", 10, -35)
+  self.shoppingTotal:SetPoint("TOPRIGHT", -10, -35)
   self.shoppingTotal:SetJustifyH("LEFT")
-  self.shoppingTotal:SetFontObject("GameFontNormal")
-  local materialHeader = label(self.shoppingPanel, "Material")
-  materialHeader:SetPoint("TOPLEFT", 38, -56)
-  local quantityHeader = label(self.shoppingPanel, "Need")
-  quantityHeader:SetPoint("TOPRIGHT", -91, -56)
-  local materialCostHeader = label(self.shoppingPanel, "Cost")
-  materialCostHeader:SetPoint("TOPRIGHT", -8, -56)
+  local materialHeader = label(self.shoppingPanel, "Material", "GameFontNormalSmall")
+  materialHeader:SetPoint("TOPLEFT", 42, -56)
+  local quantityHeader = label(self.shoppingPanel, "Need", "GameFontNormalSmall")
+  quantityHeader:SetPoint("TOPRIGHT", -114, -56)
+  local materialCostHeader = label(self.shoppingPanel, "Cost", "GameFontNormalSmall")
+  materialCostHeader:SetPoint("TOPRIGHT", -22, -56)
   self.shoppingRows = {}
   for i = 1, VISIBLE_SHOPPING_ROWS do self.shoppingRows[i] = self:CreateShoppingRow(self.shoppingPanel, i) end
+  self.shoppingScrollBar = createSlimScrollBar(self.shoppingPanel, -74, 112, function(newOffset)
+    self.shoppingOffset = newOffset
+    self:UpdateShoppingRows()
+  end)
   self.shoppingStatus = label(self.shoppingPanel, "")
-  self.shoppingStatus:SetPoint("BOTTOMLEFT", 7, 64)
-  self.shoppingStatus:SetPoint("BOTTOMRIGHT", -7, 64)
-  self.shoppingStatus:SetHeight(38)
+  self.shoppingStatus:SetPoint("BOTTOMLEFT", 10, 68)
+  self.shoppingStatus:SetPoint("BOTTOMRIGHT", -10, 68)
+  self.shoppingStatus:SetHeight(36)
   self.shoppingStatus:SetJustifyH("LEFT")
   self.shoppingStatus:SetTextColor(1, 0.35, 0.25)
 
-  self.listButton = button(self.shoppingPanel, "Create list", 124, 24)
-  self.listButton:SetPoint("BOTTOMLEFT", 7, 35)
+  self.listButton = button(self.shoppingPanel, "Create list", 142, 24)
+  self.listButton:SetPoint("BOTTOMLEFT", 10, 38)
   self.listButton:SetScript("OnClick", function()
     local hasAuctionator = SPP.Auctionator and SPP.Auctionator.HasAuctionatorSearch and SPP.Auctionator:HasAuctionatorSearch()
     local ok, message
@@ -1494,8 +1821,8 @@ function SPP.UI:Create()
     self.shoppingStatus:SetTextColor(ok and 0.45 or 1, ok and 1 or 0.35, ok and 0.45 or 0.25)
     self.shoppingStatus:SetText(message or "")
   end)
-  self.recipeSearchButton = button(self.shoppingPanel, "Recipe options", 124, 24)
-  self.recipeSearchButton:SetPoint("BOTTOMRIGHT", -7, 35)
+  self.recipeSearchButton = button(self.shoppingPanel, "Recipe options", 142, 24)
+  self.recipeSearchButton:SetPoint("BOTTOMRIGHT", -10, 38)
   self.recipeSearchButton:SetScript("OnClick", function()
     self:ShowRecipeOptions()
   end)
@@ -1506,8 +1833,8 @@ function SPP.UI:Create()
     GameTooltip:Show()
   end)
   self.recipeSearchButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  self.searchButton = button(self.shoppingPanel, "Search at Auction House", 250, 26)
-  self.searchButton:SetPoint("BOTTOM", 0, 6)
+  self.searchButton = button(self.shoppingPanel, "Search at Auction House", 292, 26)
+  self.searchButton:SetPoint("BOTTOM", 0, 8)
   self.searchButton:SetScript("OnClick", function()
     local ok, message = SPP.Auctionator:Search(self.plan)
     self.shoppingStatus:SetTextColor(ok and 0.45 or 1, ok and 1 or 0.35, ok and 0.45 or 0.25)
@@ -1527,31 +1854,90 @@ function SPP.UI:SetMode(mode)
   if self.browserTab and self.browserTab.LockHighlight then
     if self.mode == "browser" then self.browserTab:LockHighlight() else self.browserTab:UnlockHighlight() end
   end
+  if self.tabIndicator then
+    local activeTab = self.mode == "browser" and self.browserTab or self.planTab
+    if activeTab then
+      self.tabIndicator:ClearAllPoints()
+      self.tabIndicator:SetPoint("TOPLEFT", activeTab, "BOTTOMLEFT", 2, -1)
+      self.tabIndicator:SetPoint("TOPRIGHT", activeTab, "BOTTOMRIGHT", -2, -1)
+      self.tabIndicator:Show()
+    end
+  end
   self:Refresh()
 end
 
 function SPP.UI:UpdateBrowser()
   self.filtered = {}
   local query = self.search and self.search:GetText():lower() or ""
+  local filterMode = self.browserFilter or "all"
+  local priceOptions = { maxExpansion = self.expansion, maxPhase = self.phase }
+  local profitBySpell, costBySpell = {}, {}
+  local profitableCount = 0
+
+  if self.filterAllBtn and self.filterAllBtn.LockHighlight then
+    if filterMode == "all" then self.filterAllBtn:LockHighlight() else self.filterAllBtn:UnlockHighlight() end
+  end
+  if self.filterKnownBtn and self.filterKnownBtn.LockHighlight then
+    if filterMode == "known" then self.filterKnownBtn:LockHighlight() else self.filterKnownBtn:UnlockHighlight() end
+  end
+  if self.filterProfitBtn and self.filterProfitBtn.LockHighlight then
+    if filterMode == "profitable" then self.filterProfitBtn:LockHighlight() else self.filterProfitBtn:UnlockHighlight() end
+  end
+
   for _, recipe in ipairs(SPP.Data.professions[self.profession] or {}) do
     if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], self.expansion, self.phase) then
+      local spellId = recipe[SPP.R.SPELL]
       local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
-        and SPP.Client:GetCharactersKnowingRecipe(recipe[SPP.R.SPELL]) or {}
-      local haystack = (recipe[SPP.R.NAME] .. " " .. SPP.Data:GetSourceSummary(recipe, self.expansion, self.phase)
-        .. (#crafters > 0 and (" " .. table.concat(crafters, " ")) or "")):lower()
-      if query == "" or haystack:find(query, 1, true) then table.insert(self.filtered, recipe) end
+        and SPP.Client:GetCharactersKnowingRecipe(spellId) or {}
+      local isKnown = (self.knownRecipes and self.knownRecipes[spellId])
+        or (IsSpellKnown and IsSpellKnown(spellId))
+        or (IsPlayerSpell and IsPlayerSpell(spellId))
+        or (#crafters > 0)
+      local profit = SPP.Price:GetRecipeProfit(recipe, priceOptions)
+      profitBySpell[spellId] = profit
+      if profit and profit > 0 then profitableCount = profitableCount + 1 end
+      local passesFilter = (filterMode == "all")
+        or (filterMode == "known" and isKnown)
+        or (filterMode == "profitable" and profit ~= nil and profit > 0)
+      if passesFilter then
+        local matchesQuery = query == ""
+        if not matchesQuery then
+          local haystack = (recipe[SPP.R.NAME] .. " " .. SPP.Data:GetSourceSummary(recipe, self.expansion, self.phase)
+            .. (#crafters > 0 and (" " .. table.concat(crafters, " ")) or "")):lower()
+          matchesQuery = haystack:find(query, 1, true) ~= nil
+          if not matchesQuery then
+            local reagents = recipe[SPP.R.REAGENTS] or {}
+            for i = 1, #reagents, 2 do
+              if SPP.Data:GetItemName(reagents[i]):lower():find(query, 1, true) then
+                matchesQuery = true
+                break
+              end
+            end
+          end
+        end
+        if matchesQuery then
+          if self.browserSort == "cost" then
+            costBySpell[spellId] = SPP.Price:GetRecipeCost(recipe, priceOptions)
+          end
+          table.insert(self.filtered, recipe)
+        end
+      end
     end
   end
+
   if self.browserSort == "profit" then
-    local priceOptions = { maxExpansion = self.expansion, maxPhase = self.phase }
-    local profitBySpell = {}
-    for _, recipe in ipairs(self.filtered) do
-      profitBySpell[recipe[SPP.R.SPELL]] = SPP.Price:GetRecipeProfit(recipe, priceOptions)
-    end
     table.sort(self.filtered, function(a, b)
       local pa, pb = profitBySpell[a[SPP.R.SPELL]], profitBySpell[b[SPP.R.SPELL]]
       if (pa ~= nil) ~= (pb ~= nil) then return pa ~= nil end
       if pa and pb and pa ~= pb then return pa > pb end
+      if a[SPP.R.LEARN] == b[SPP.R.LEARN] then return a[SPP.R.NAME] < b[SPP.R.NAME] end
+      return a[SPP.R.LEARN] < b[SPP.R.LEARN]
+    end)
+  elseif self.browserSort == "cost" then
+    table.sort(self.filtered, function(a, b)
+      local ca, cb = costBySpell[a[SPP.R.SPELL]], costBySpell[b[SPP.R.SPELL]]
+      if (ca ~= nil) ~= (cb ~= nil) then return ca ~= nil end
+      if ca and cb and ca ~= cb then return ca < cb end
       if a[SPP.R.LEARN] == b[SPP.R.LEARN] then return a[SPP.R.NAME] < b[SPP.R.NAME] end
       return a[SPP.R.LEARN] < b[SPP.R.LEARN]
     end)
@@ -1561,14 +1947,26 @@ function SPP.UI:UpdateBrowser()
       return a[SPP.R.LEARN] < b[SPP.R.LEARN]
     end)
   end
-  self.offset = math.min(self.offset, math.max(0, #self.filtered - 12))
+  self.browserProfitableTotal = profitableCount
+  self.offset = math.min(self.offset, math.max(0, #self.filtered - #self.recipeRows))
   self:UpdateBrowserRows()
 end
 
 function SPP.UI:UpdateBrowserRows()
   local filtered = self.filtered or {}
+  local visible = #(self.recipeRows or {})
   for index, row in ipairs(self.recipeRows) do setRowRecipe(row, filtered[self.offset + index], self.skill) end
-  self.browserCount:SetText(string.format("%d recipes", #filtered))
+  if self.browserScrollBar then
+    self.browserScrollBar:Update(self.offset or 0, visible, #filtered)
+  end
+  local profSuffix = (self.browserProfitableTotal and self.browserProfitableTotal > 0)
+    and string.format("  |  %d profitable", self.browserProfitableTotal) or ""
+  if #filtered > visible then
+    self.browserCount:SetText(string.format("Showing %d-%d of %d recipes%s",
+      (self.offset or 0) + 1, math.min(#filtered, (self.offset or 0) + visible), #filtered, profSuffix))
+  else
+    self.browserCount:SetText(string.format("%d recipes%s", #filtered, profSuffix))
+  end
 end
 
 function SPP.UI:BuildPlan()
@@ -1665,7 +2063,7 @@ function SPP.UI:UpdatePlanRows()
       row.materials:SetText(formatStepMaterials(step))
       row.crafts:SetText(string.format("%.1f", step.expectedCrafts))
       row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
-      row.cost:SetText(SPP:FormatMoney(step.cost))
+      row.cost:SetText(formatTooltipCoins(step.cost))
       local flags = {}
       if step.usedInventory then table.insert(flags, "|cff75c94fbags|r") end
       if step.acquisitionItem then table.insert(flags, "|cffffd34erecipe|r") end
@@ -1681,11 +2079,17 @@ function SPP.UI:UpdatePlanRows()
       row.flags:SetText("")
     end
   end
+  if self.routeCountLabel then
+    self.routeCountLabel:SetText(#steps > 0 and string.format("%d step%s", #steps, #steps == 1 and "" or "s") or "")
+  end
+  if self.planScrollBar then
+    self.planScrollBar:Update(self.planOffset or 0, VISIBLE_PLAN_ROWS, #steps)
+  end
   local bagSuffix = self.plan and self.plan.usedInventory and " + bags" or ""
   if self.plan and self.plan.priceDiscovery then
     self.totalLabel:SetText("Prices needed: " .. self.plan.missingPriceCount)
   else
-    self.totalLabel:SetText(self.plan and ("Total: " .. SPP:FormatMoney(self.plan.totalCost) .. bagSuffix) or "")
+    self.totalLabel:SetText(self.plan and ("Total: " .. formatTooltipCoins(self.plan.totalCost) .. bagSuffix) or "")
   end
   local totalSeconds = 0
   for _, step in ipairs(steps) do totalSeconds = totalSeconds + (step.craftSeconds or 0) end
@@ -1749,6 +2153,13 @@ end
 function SPP.UI:OnFullScanProgress(itemCount, detailText)
   if not self.frame then return end
   if self.fullScanButton then self.fullScanButton:SetText(string.format("Stop (%d)", itemCount or 0)) end
+  if self.scanBar then
+    self.scanBar:Show()
+    local barWidth = (self.scanBar.GetWidth and self.scanBar:GetWidth()) or 1070
+    if barWidth < 100 then barWidth = 1070 end
+    local pct = math.min(0.95, math.max(0.08, ((itemCount or 0) % 2500) / 2500))
+    self.scanBar.fill:SetWidth(math.max(8, math.floor(barWidth * pct)))
+  end
   local message = string.format("Full AH scan: %d items (%s)", itemCount or 0, detailText or "scanning...")
   if self.planError then
     self.planError:SetTextColor(0.55, 0.85, 1)
@@ -1763,6 +2174,7 @@ end
 function SPP.UI:OnFullScanComplete(itemCount, cancelledReason)
   if not self.frame then return end
   if self.fullScanButton then self.fullScanButton:SetText("Scan Full AH") end
+  if self.scanBar then self.scanBar:Hide() end
   if self.provider then self.provider:SetText(SPP.Price:GetProviderLabel()) end
   if not cancelledReason and (itemCount or 0) > 0 then
     if self.mode == "browser" then
@@ -1786,6 +2198,12 @@ end
 
 function SPP.UI:OnVanillaScanProgress(done, total, itemName)
   if not self.frame then return end
+  if self.scanBar and total and total > 0 then
+    self.scanBar:Show()
+    local barWidth = (self.scanBar.GetWidth and self.scanBar:GetWidth()) or 1070
+    if barWidth < 100 then barWidth = 1070 end
+    self.scanBar.fill:SetWidth(math.max(8, math.floor(barWidth * math.min(1, (done or 0) / total))))
+  end
   local message = string.format("Scanning Blizzard AH: %d/%d (%s)...", done or 0, total or 0, itemName or "")
   if self.planError then
     self.planError:SetTextColor(0.55, 0.85, 1)
@@ -1799,6 +2217,7 @@ end
 
 function SPP.UI:OnAuctionPricesUpdated(count, isCraftShopping, sourceLabel)
   if isCraftShopping or not self.frame then return end
+  if self.scanBar then self.scanBar:Hide() end
   self:BuildPlan()
   local via = sourceLabel and (" via " .. sourceLabel) or ""
   local message = string.format("Updated quantity pricing for %d auction items%s and recalculated the route.", count or 0, via)
@@ -1842,10 +2261,13 @@ function SPP.UI:UpdateShoppingRows()
         row.name:SetTextColor(1, 1, 1)
       end
       row.quantity:SetText("x" .. material.quantity)
-      row.cost:SetText((unitPrice and SPP:FormatMoney(unitPrice * material.quantity) or "Price needed")
-        .. (material.vendor and "  |cff75c94fVendor|r" or ""))
+      row.cost:SetText((unitPrice and formatTooltipCoins(unitPrice * material.quantity) or "Price needed")
+        .. (material.vendor and " |cff75c94fV|r" or ""))
       row:Show()
     end
+  end
+  if self.shoppingScrollBar then
+    self.shoppingScrollBar:Update(self.shoppingOffset or 0, VISIBLE_SHOPPING_ROWS, #self.shoppingRowsData)
   end
   for _, material in ipairs(self.shoppingRowsData) do
     local unitPrice = material.vendor and material.vendorPrice or SPP.Price:GetUnitPrice(material.itemId)
@@ -1865,7 +2287,7 @@ function SPP.UI:UpdateShoppingRows()
     self.shoppingTotal:SetText(string.format(
       "%d materials%s  |  %s",
       #self.shoppingRowsData, vendorCount > 0 and (" (" .. vendorCount .. " vendor)") or "",
-      SPP:FormatMoney(estimatedTotal)
+      formatTooltipCoins(estimatedTotal)
     ))
     local opportunityCount, vendorTripCount, routeRecipeCount = 0, 0, 0
     local routeRecipes = {}

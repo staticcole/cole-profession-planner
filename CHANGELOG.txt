@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.39-tbc
+----------
+
+- Redesigned the main Planner window with bordered section cards, the Cole emblem header, active tab indicator, live AH scan progress bar, interactive scrollbars on every list, and standard Blizzard coin icons throughout routes, shopping lists, and recipes.
+- Added a Vendor Discount dropdown and a quick Max range button directly in the Settings sidebar, plus wider profession dropdowns so long profession names no longer cut off.
+- Upgraded the Recipe Library with a native Blizzard search box (searches recipes, materials, and alts), All / Known / Profitable quick filters, Skill / Profit / Cost sorting, a Craft Cost column, and one-click AH (batch reagent search) and + (add to Craft List) buttons on every recipe row.
+- Clicking a learned step in your Leveling Route now jumps straight to that recipe in your open profession window.
+
 0.9.38-tbc
 ----------
 
