@@ -143,7 +143,9 @@ local function slashCommand(message)
     local info = SPP.Client:Detect()
     if SPP.UI.frame then
       SPP.UI.phase = info.phase
-      SPP.UI:SetDropdownSelection(SPP.UI.phaseMenu, info.phase, "Phase " .. info.phase .. (phaseArg == "auto" and " (auto)" or ""))
+      if SPP.UI.phaseMenu then
+        SPP.UI:SetDropdownSelection(SPP.UI.phaseMenu, info.phase, "Phase " .. info.phase .. (phaseArg == "auto" and " (auto)" or ""))
+      end
       SPP.UI:Refresh()
     end
     print("|cff75c94fCole:|r phase " .. info.phase .. " (" .. info.phaseBasis .. ")")

@@ -256,6 +256,13 @@ local function positionDropdown(menu, parent, classicX, classicY)
   end
 end
 
+local function formatClientBadge(client)
+  if client and client.isForever then
+    return string.format("%s %s", client.label or "WoW Forever", client.version or "")
+  end
+  return string.format("%s %s  |  Phase %d", client.label, client.version or "", client.phase)
+end
+
 local function formatTooltipCoins(copper)
   if SPP.FormatCoinText then return SPP:FormatCoinText(copper) end
   return SPP:FormatMoney(copper)
@@ -358,7 +365,10 @@ function SPP.UI:CreateRecipeRow(parent, index)
     for _, source in ipairs(SPP.Data:GetAvailableSources(recipe, SPP.UI.expansion, SPP.UI.phase)) do
       local expansion = EXPANSIONS[source[SPP.S.EXPANSION]] or "Unknown"
       GameTooltip:AddLine(" ")
-      GameTooltip:AddLine(string.format("%s - Phase %d", expansion, source[SPP.S.PHASE]), 0.45, 0.75, 1)
+      local isForeverClient = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo().isForever
+      if not isForeverClient then
+        GameTooltip:AddLine(string.format("%s - Phase %d", expansion, source[SPP.S.PHASE]), 0.45, 0.75, 1)
+      end
       GameTooltip:AddLine(SPP.Data:GetSourceText(source, true), 0.9, 0.9, 0.9, true)
       local command = SPP.Map:GetTomTomCommand(source)
       if command then GameTooltip:AddLine(command, 0.45, 1, 0.45, true) end
@@ -1039,7 +1049,7 @@ function SPP.UI:Create()
   clientBadge:SetSize(280, 18)
   clientBadge:SetPoint("TOPRIGHT", -42, -18)
   clientBadge:EnableMouse(true)
-  self.clientLabel = label(clientBadge, string.format("%s %s  |  Phase %d", client.label, client.version or "", client.phase))
+  self.clientLabel = label(clientBadge, formatClientBadge(client))
   self.clientLabel:SetPoint("RIGHT", 0, 0)
   self.clientLabel:SetJustifyH("RIGHT")
   self.clientLabel:SetTextColor(0.55, 0.85, 0.45)
@@ -1049,7 +1059,9 @@ function SPP.UI:Create()
     GameTooltip:SetText("Client detection")
     GameTooltip:AddLine("Build: " .. tostring(currentClient.build), 1, 1, 1)
     GameTooltip:AddLine("Interface: " .. tostring(currentClient.interface), 1, 1, 1)
-    GameTooltip:AddLine("Phase: " .. tostring(currentClient.phaseBasis), 1, 1, 1)
+    if not currentClient.isForever then
+      GameTooltip:AddLine("Phase: " .. tostring(currentClient.phaseBasis), 1, 1, 1)
+    end
     GameTooltip:Show()
   end)
   clientBadge:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1230,34 +1242,39 @@ function SPP.UI:Create()
   self.openProfessionButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self:UpdateProfessionButton()
 
-  local expansionChoices = client.isForever and { "WoW Forever" } or EXPANSIONS
-  self.expansionMenu = dropdown(self.settingsPanel, 174, function() return expansionChoices end, function(value)
-    self.expansion = value
-    self.phase = SPP.Client:GetDefaultPhase(value)
-    if self.phaseMenu then
-      self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
-    end
-    self.offset, self.plan = 0, nil
-    self:Refresh()
-  end)
-  positionDropdown(self.expansionMenu, self.settingsPanel, 0, -70)
-  self:SetDropdownSelection(self.expansionMenu, self.expansion, expansionChoices[self.expansion] or EXPANSIONS[self.expansion])
+  local yShift = client.isForever and 72 or 0
+  if not client.isForever then
+    self.expansionMenu = dropdown(self.settingsPanel, 174, function() return EXPANSIONS end, function(value)
+      self.expansion = value
+      self.phase = SPP.Client:GetDefaultPhase(value)
+      if self.phaseMenu then
+        self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
+      end
+      self.offset, self.plan = 0, nil
+      self:Refresh()
+    end)
+    positionDropdown(self.expansionMenu, self.settingsPanel, 0, -70)
+    self:SetDropdownSelection(self.expansionMenu, self.expansion, EXPANSIONS[self.expansion])
 
-  self.phaseMenu = dropdown(self.settingsPanel, 174, function()
-    local maxPhase = self.expansion == 1 and 6 or self.expansion == 2 and 5 or 4
-    local values = {}
-    for phase = 1, maxPhase do table.insert(values, { value = phase, label = phaseLabel(self.expansion, phase) }) end
-    return values
-  end, function(value)
-    self.phase = value
-    self.offset, self.plan = 0, nil
-    self:Refresh()
-  end)
-  positionDropdown(self.phaseMenu, self.settingsPanel, 0, -105)
-  self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
+    self.phaseMenu = dropdown(self.settingsPanel, 174, function()
+      local maxPhase = self.expansion == 1 and 6 or self.expansion == 2 and 5 or 4
+      local values = {}
+      for phase = 1, maxPhase do table.insert(values, { value = phase, label = phaseLabel(self.expansion, phase) }) end
+      return values
+    end, function(value)
+      self.phase = value
+      self.offset, self.plan = 0, nil
+      self:Refresh()
+    end)
+    positionDropdown(self.phaseMenu, self.settingsPanel, 0, -105)
+    self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
+  else
+    self.expansionMenu = nil
+    self.phaseMenu = nil
+  end
 
   local fromLabel = label(self.settingsPanel, "From")
-  fromLabel:SetPoint("TOPLEFT", 10, -151)
+  fromLabel:SetPoint("TOPLEFT", 10, -151 + yShift)
   self.fromBox = editBox(self.settingsPanel, 50, true)
   self.fromBox:SetPoint("LEFT", fromLabel, "RIGHT", 7, 0)
   self.fromBox:SetText(self.plan and self.plan.fromSkill or self.skill)
@@ -1272,7 +1289,7 @@ function SPP.UI:Create()
   self.toBox:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
 
   local modeLabel = label(self.settingsPanel, "Calculation mode")
-  modeLabel:SetPoint("TOPLEFT", 10, -184)
+  modeLabel:SetPoint("TOPLEFT", 10, -184 + yShift)
   self.routeModeMenu = dropdown(self.settingsPanel, 174, function() return ROUTE_MODES end, function(value)
     self.routeMode = value == "fast" and "fast" or "economy"
     ColeProfessionPlannerDB.routeMode = self.routeMode
@@ -1280,7 +1297,7 @@ function SPP.UI:Create()
     self.planOffset, self.shoppingOffset = 0, 0
     self:Refresh()
   end)
-  positionDropdown(self.routeModeMenu, self.settingsPanel, 0, -199)
+  positionDropdown(self.routeModeMenu, self.settingsPanel, 0, -199 + yShift)
   self:SetDropdownSelection(self.routeModeMenu, self.routeMode,
     self.routeMode == "fast" and ROUTE_MODES[1].label or ROUTE_MODES[2].label)
   local hookOrSet = self.routeModeMenu.HookScript or self.routeModeMenu.SetScript
@@ -1295,7 +1312,7 @@ function SPP.UI:Create()
 
   self.useBags = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.useBags:SetSize(24, 24)
-  self.useBags:SetPoint("TOPLEFT", 7, -240)
+  self.useBags:SetPoint("TOPLEFT", 7, -240 + yShift)
   self.useBags:SetChecked(self.useBagsValue)
   self.useBagsLabel = label(self.settingsPanel, "Bags/bank")
   self.useBagsLabel:SetPoint("LEFT", self.useBags, "RIGHT", 2, 0)
@@ -1316,7 +1333,7 @@ function SPP.UI:Create()
   self.useBags:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.useAlts = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.useAlts:SetSize(24, 24)
-  self.useAlts:SetPoint("TOPLEFT", 7, -269)
+  self.useAlts:SetPoint("TOPLEFT", 7, -269 + yShift)
   self.useAlts:SetChecked(ColeProfessionPlannerDB.useAltInventory == true)
   self.useAltsLabel = label(self.settingsPanel, "Alts/banks")
   self.useAltsLabel:SetPoint("LEFT", self.useAlts, "RIGHT", 2, 0)
@@ -1336,7 +1353,7 @@ function SPP.UI:Create()
   self.useAlts:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.includeRareRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.includeRareRecipes:SetSize(24, 24)
-  self.includeRareRecipes:SetPoint("TOPLEFT", 7, -298)
+  self.includeRareRecipes:SetPoint("TOPLEFT", 7, -298 + yShift)
   self.includeRareRecipes:SetChecked(self.includeRareRecipesValue)
   self.includeRareRecipesLabel = label(self.settingsPanel, "Auction recipes")
   self.includeRareRecipesLabel:SetPoint("LEFT", self.includeRareRecipes, "RIGHT", 2, 0)
@@ -1355,7 +1372,7 @@ function SPP.UI:Create()
 
   self.includeVendorRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.includeVendorRecipes:SetSize(24, 24)
-  self.includeVendorRecipes:SetPoint("TOPLEFT", 7, -327)
+  self.includeVendorRecipes:SetPoint("TOPLEFT", 7, -327 + yShift)
   self.includeVendorRecipes:SetChecked(self.includeVendorRecipesValue)
   self.includeVendorRecipesLabel = label(self.settingsPanel, "Vendor trips")
   self.includeVendorRecipesLabel:SetPoint("LEFT", self.includeVendorRecipes, "RIGHT", 2, 0)
@@ -1376,7 +1393,7 @@ function SPP.UI:Create()
 
   self.skipUnavailableProgression = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.skipUnavailableProgression:SetSize(24, 24)
-  self.skipUnavailableProgression:SetPoint("TOPLEFT", 7, -356)
+  self.skipUnavailableProgression:SetPoint("TOPLEFT", 7, -356 + yShift)
   self.skipUnavailableProgression:SetChecked(self.skipUnavailableProgressionValue)
   self.skipUnavailableProgressionLabel = label(self.settingsPanel, "Skip missing reqs")
   self.skipUnavailableProgressionLabel:SetPoint("LEFT", self.skipUnavailableProgression, "RIGHT", 2, 0)
@@ -1398,20 +1415,20 @@ function SPP.UI:Create()
   self.skipUnavailableProgression:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.buildButton = button(self.settingsPanel, "Calculate route", 188, 28)
-  self.buildButton:SetPoint("TOPLEFT", 10, -393)
+  self.buildButton:SetPoint("TOPLEFT", 10, -393 + yShift)
   self.buildButton:SetScript("OnClick", function() self:BuildPlan() end)
 
   self.totalLabel = label(self.settingsPanel, "")
-  self.totalLabel:SetPoint("TOPLEFT", 10, -435)
+  self.totalLabel:SetPoint("TOPLEFT", 10, -435 + yShift)
   self.totalLabel:SetWidth(190)
   self.totalLabel:SetJustifyH("LEFT")
   self.totalLabel:SetFontObject("GameFontNormal")
   self.selectionLabel = label(self.settingsPanel, "", "GameFontDisableSmall")
-  self.selectionLabel:SetPoint("TOPLEFT", 10, -458)
+  self.selectionLabel:SetPoint("TOPLEFT", 10, -458 + yShift)
   self.selectionLabel:SetWidth(190)
   self.selectionLabel:SetJustifyH("LEFT")
   self.miningNote = label(self.settingsPanel, "")
-  self.miningNote:SetPoint("TOPLEFT", 10, -493)
+  self.miningNote:SetPoint("TOPLEFT", 10, -493 + yShift)
   self.miningNote:SetWidth(190)
   self.miningNote:SetJustifyH("LEFT")
   self:UpdateMiningNote()
@@ -1926,7 +1943,7 @@ end
 function SPP.UI:Refresh()
   if not self.frame then return end
   local client = SPP.Client:GetInfo()
-  self.clientLabel:SetText(string.format("%s %s  |  Phase %d", client.label, client.version or "", client.phase))
+  self.clientLabel:SetText(formatClientBadge(client))
   local choices = SPP.Client:GetProfessionChoices()
   for _, choice in ipairs(choices) do
     if choice.value == self.profession then

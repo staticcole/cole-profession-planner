@@ -1,19 +1,23 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.37-tbc
+----------
+
+- Cleaned up the Planner sidebar on WoW Forever by removing the unnecessary expansion and phase selectors (and hiding the phase badge in the header).
+
 0.9.36-tbc
 ----------
 
-- Added a passive Auction House price listener that automatically refreshes cached prices, tooltips, craft overlays, and planner routes whenever you manually browse, search, or click items at the Auction House (modern C_AuctionHouse and Classic AH).
-- Added one-click batch craft reagent searching via Blizzard's C_AuctionHouse.SearchForItemKeys: displays all non-vendor reagents at once inside the Auction House Buy window from the new Search AH button on every recipe page, Buy List at the Auction House, Shopping List, and /cole buy.
+- Auction prices now refresh automatically whenever you browse, search, or click items at the Auction House — no need to rescan everything just to update a few materials.
+- Added a one-click Search AH button right on every recipe page (plus Buy List at the Auction House and /cole buy) to open all auction materials for a craft in a single Auction House list, automatically skipping vendor supplies.
 
 0.9.35-tbc
 ----------
 
-- Removed auction quantity counts next to Auction prices in tooltips for cleaner price lines.
-- Added Vendor Sell price lines (with standard WoW coin icons) to item tooltips using live client item info and synced DB2 sell prices.
-- Suppressed Auction prices on standard profession vendor reagents (threads, dyes, vials, fluxes, spices, rods, woods), normalized their base vendor prices to exact official copper values, and always priced them from the vendor in recipes and routes.
-- Added automatic faction reputation and PvP Rank 3 vendor discount detection (0% / -10% / -20% on WoW Forever; 0% / -5% / -10% / -15% / -20% on TBC Classic), displayed alternative discount variants on vendor reagent and recipe craft-cost tooltips, and added /cole discount <auto|0|5|10|15|20>.
+- Made item tooltips cleaner by removing the AH listing count next to auction prices and adding each item's Vendor Sell value with standard gold, silver, and copper coin icons.
+- Standard profession vendor supplies (threads, dyes, vials, fluxes, spices, rods, woods) now always use vendor prices instead of auction prices, automatically factoring in your reputation and PvP Rank 3 discounts while showing all discount tiers (0% / -10% / -20%) in tooltips.
+- Added /cole discount to override or auto-detect your vendor discount.
 
 0.9.34-tbc
 ----------
