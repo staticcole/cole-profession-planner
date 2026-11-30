@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.40-tbc
+----------
+
+- Added a 3-card route summary strip (Estimated Cost, Skill Path, and Crafts & Time) plus a helpful empty-state hint inside the Leveling Route panel.
+- Polished icons and rows across the entire addon: cropped clean icons with gold borders, color-coded difficulty stripes on route steps and recipe rows, green dots next to known recipes, subtle green tinting on vendor supplies in the Shopping List, and a gold underline on the active Recipe Library filter.
+- Unified the look of the Recipe Overlay, Leveling Guide (now with a live route progress bar), and Craft List window with matching slate-gold gradient headers and crisp dividers.
+
 0.9.39-tbc
 ----------
 

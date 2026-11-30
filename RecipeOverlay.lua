@@ -262,13 +262,23 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
     edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
     insets = { left = 3, right = 3, top = 3, bottom = 3 }
   })
-  panel:SetBackdropColor(0.02, 0.025, 0.02, 0.96)
-  panel:SetBackdropBorderColor(0.42, 0.46, 0.4, 0.95)
+  panel:SetBackdropColor(0.045, 0.052, 0.064, 0.96)
+  panel:SetBackdropBorderColor(0.48, 0.41, 0.25, 0.95)
   local bg = panel:CreateTexture(nil, "BACKGROUND")
   bg:SetPoint("TOPLEFT", 4, -4)
   bg:SetPoint("BOTTOMRIGHT", -4, 4)
   bg:SetTexture("Interface\\Buttons\\WHITE8X8")
-  bg:SetVertexColor(0.012, 0.016, 0.012, 0.96)
+  if bg.SetGradient and CreateColor then
+    pcall(bg.SetGradient, bg, "VERTICAL", CreateColor(0.042, 0.048, 0.058, 0.97), CreateColor(0.085, 0.095, 0.115, 0.97))
+  else
+    bg:SetVertexColor(0.055, 0.062, 0.075, 0.97)
+  end
+  local sectionDivider = panel:CreateTexture(nil, "ARTWORK")
+  sectionDivider:SetPoint("TOPLEFT", 10, -41)
+  sectionDivider:SetPoint("TOPRIGHT", -10, -41)
+  sectionDivider:SetHeight(1)
+  sectionDivider:SetTexture("Interface\\Buttons\\WHITE8X8")
+  sectionDivider:SetVertexColor(0.44, 0.38, 0.23, 0.65)
 
   if panel.SetFrameLevel and host.GetFrameLevel then
     panel:SetFrameLevel(host:GetFrameLevel() + 15)
@@ -316,6 +326,11 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   barFrame.greenSeg:SetHeight(10)
   barFrame.greenSeg:SetTexture("Interface\\Buttons\\WHITE8X8")
   barFrame.greenSeg:SetVertexColor(0.25, 0.9, 0.35, 1)
+
+  barFrame.markerShadow = barFrame:CreateTexture(nil, "OVERLAY")
+  barFrame.markerShadow:SetSize(4, 16)
+  barFrame.markerShadow:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barFrame.markerShadow:SetVertexColor(0, 0, 0, 0.85)
 
   barFrame.marker = barFrame:CreateTexture(nil, "OVERLAY")
   barFrame.marker:SetSize(2, 14)
@@ -410,6 +425,7 @@ function SPP.RecipeOverlay:RenderBar(panel, breakdown)
     bar.orangeSeg:Hide()
     bar.yellowSeg:Hide()
     bar.greenSeg:Hide()
+    if bar.markerShadow then bar.markerShadow:Hide() end
     bar.marker:Hide()
     return
   end
@@ -434,6 +450,11 @@ function SPP.RecipeOverlay:RenderBar(panel, breakdown)
   placeSegment(bar.greenSeg, breakdown.greenSpan)
 
   local markerX = 1 + math.floor(breakdown.markerRatio * (innerWidth - 2) + 0.5)
+  if bar.markerShadow then
+    bar.markerShadow:ClearAllPoints()
+    bar.markerShadow:SetPoint("LEFT", bar, "LEFT", markerX - 1, 0)
+    bar.markerShadow:Show()
+  end
   bar.marker:ClearAllPoints()
   bar.marker:SetPoint("LEFT", bar, "LEFT", markerX, 0)
   bar.marker:Show()
