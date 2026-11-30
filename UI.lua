@@ -1453,7 +1453,15 @@ function SPP.UI:Create()
   self.listButton = button(self.shoppingPanel, "Create list", 124, 24)
   self.listButton:SetPoint("BOTTOMLEFT", 7, 35)
   self.listButton:SetScript("OnClick", function()
-    local ok, message = SPP.Auctionator:CreateList(self.plan)
+    local hasAuctionator = SPP.Auctionator and SPP.Auctionator.HasAuctionatorSearch and SPP.Auctionator:HasAuctionatorSearch()
+    local ok, message
+    if hasAuctionator then
+      ok, message = SPP.Auctionator:CreateList(self.plan)
+    elseif SPP.VanillaScanner and SPP.VanillaScanner:IsScanning() then
+      ok, message = SPP.VanillaScanner:Cancel("stopped by user")
+    else
+      ok, message = SPP.VanillaScanner:StartFullScan()
+    end
     self.shoppingStatus:SetTextColor(ok and 0.45 or 1, ok and 1 or 0.35, ok and 0.45 or 0.25)
     self.shoppingStatus:SetText(message or "")
   end)
@@ -1877,9 +1885,15 @@ function SPP.UI:UpdateShoppingRows()
     end
     self.shoppingStatus:SetText(table.concat(notes, "  "))
   end
-  self.listButton:SetText(self.plan and self.plan.priceDiscovery and "Create scan list" or "Create list")
+  local hasAuctionator = SPP.Auctionator and SPP.Auctionator.HasAuctionatorSearch and SPP.Auctionator:HasAuctionatorSearch()
+  if hasAuctionator then
+    self.listButton:SetText(self.plan and self.plan.priceDiscovery and "Create scan list" or "Create list")
+    self.listButton:SetEnabled(self.plan ~= nil and #auctionRows > 0)
+  else
+    self.listButton:SetText(SPP.VanillaScanner and SPP.VanillaScanner:IsScanning() and "Stop AH scan" or "Scan Full AH")
+    self.listButton:SetEnabled(true)
+  end
   self.searchButton:SetText(self.plan and self.plan.priceDiscovery and "Scan prices at Auction House" or "Search at Auction House")
-  self.listButton:SetEnabled(self.plan ~= nil and #auctionRows > 0)
   self.searchButton:SetEnabled(self.plan ~= nil and #auctionRows > 0)
   local requiredRecipeCount, requiredRecipes = 0, {}
   for _, step in ipairs(self.plan and self.plan.steps or {}) do
