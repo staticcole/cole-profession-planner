@@ -706,7 +706,13 @@ function SPP.VanillaScanner:Start(plan)
   if self:IsScanning() then return false, "A Blizzard AH scan is already in progress (/cole scan stop to cancel)" end
 
   local rows, unresolved = SPP.Auctionator:GetShoppingRows(plan, true)
-  if #unresolved > 0 then
+  if apiMode == "modern" and #unresolved > 0 then
+    -- Modern C_AuctionHouse queries by numeric itemId and does not require cached item names.
+    for _, itemId in ipairs(unresolved) do
+      local qty = plan and plan.shopping and plan.shopping[itemId] or 1
+      table.insert(rows, { itemId = itemId, name = "Item " .. tostring(itemId), quantity = math.ceil(qty) })
+    end
+  elseif #unresolved > 0 and #rows == 0 then
     return false, "Missing item names for IDs: " .. table.concat(unresolved, ", ")
   end
   if #rows == 0 then

@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.33-tbc
+----------
+
+- Filtered out 328 unimplemented Season of Discovery ghost DB2 recipes from the WoW Forever dataset whose reagents or outputs do not exist in Forever ItemSparse, eliminating Missing item names errors (such as 236656, 221021, 234007) during Leatherworking and other 250-300 AH scans.
+- Allowed modern C_AuctionHouse targeted scans to query by numeric itemId without aborting on uncached item names.
+- Replaced the Auctionator-only Create scan list button with Scan Full AH whenever Auctionator is not installed.
+
 0.9.32-tbc
 ----------
 
