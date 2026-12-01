@@ -581,7 +581,12 @@ local RU = {
   ["No smelting skill-up in this range — gather ore veins in the world"] = "Плавка не даёт навык — добывайте жилы руды в мире",
   ["No smelting recipe grants skill-ups in this range. Mine ore veins in the world until skill %d to continue smelting."] = "В этом диапазоне плавка не повышает навык. Добывайте руду в мире до навыка %d, чтобы продолжить прокачку плавкой.",
   ["Gather ore veins in the world (no smelting)"] = "Добывайте жилы руды в мире (плавка не даёт навык)",
-  ["gather"] = "добыча"
+  ["gather"] = "добыча",
+  ["No trainer recipe at skill %d — enable Vendor trips or scan Auction recipes."] = "На навыке %d нет рецептов у тренера — включите «Поездки к вендорам» или «Рецепты с аука».",
+  ["No trainer recipe at skill %d — enable Vendor trips (e.g. %s)."] = "На навыке %d нет рецептов у тренера — включите «Поездки к вендорам» (напр. %s).",
+  ["No trainer recipe at skill %d — enable Vendor trips."] = "На навыке %d нет рецептов у тренера — включите «Поездки к вендорам».",
+  ["No trainer recipe at skill %d — scan the Auction House for recipe scrolls (e.g. %s)."] = "На навыке %d нет рецептов у тренера — просканируйте аукцион на свитки (напр. %s).",
+  ["No trainer recipe at skill %d — scan the Auction House for recipe scrolls."] = "На навыке %d нет рецептов у тренера — просканируйте аукцион на свитки."
 }
 
 local function detectClientLanguage()

@@ -646,6 +646,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   local inventoryStock = SPP.Inventory:Copy(options.inventory)
   local previousRecipe, previousUsedInventory, inventoryApplied = nil, false, false
   local acquiredRecipes, opportunityMap, seasonalMap, usedRecipes = {}, {}, {}, {}
+  options.acquiredRecipes = acquiredRecipes
   local skippedProgressionRecipes = {}
   local completedMandatoryRank = getCompletedMandatoryRank(recipes, {}, inventoryStock)
   for _, recipe in ipairs(recipes) do
@@ -742,6 +743,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       skill = stepEnd
     else
     local candidates, best, rareCandidates, missingItems = nil, nil, nil, {}
+    local blockedVendorSample, blockedAuctionSample = nil, nil
     local blockTargetSkill = targetSkill
     if nextMandatorySkill then blockTargetSkill = math.min(blockTargetSkill, nextMandatorySkill) end
     if stepBlockLimit > 1 then
@@ -803,6 +805,12 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
                 score = block.score + amortizedRareAcq,
                 covered = block.covered, acquisitionKind = acquisitionKind
               })
+            elseif acquisitionItem then
+              if acquisitionKind == "vendor-optional" or acquisitionKind == "vendor-unconfirmed" then
+                blockedVendorSample = blockedVendorSample or SPP.Data:GetRecipeName(recipe)
+              else
+                blockedAuctionSample = blockedAuctionSample or SPP.Data:GetRecipeName(recipe)
+              end
             end
         elseif missingItem then
           missingItems[missingItem] = true
@@ -845,8 +853,35 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         local priceScan = buildPriceScan(
           profession, startSkill, targetSkill, options, refreshShopping, missingItems
         )
-        local message = #missing > 0 and T("Missing prices at skill %d: %s", skill, table.concat(missing, ", "))
-          or T("No usable recipe at skill %d", skill)
+        local message
+        if #missing > 0 then
+          message = T("Missing prices at skill %d: %s", skill, table.concat(missing, ", "))
+        elseif (rareCandidates and #rareCandidates > 0) or blockedVendorSample or blockedAuctionSample then
+          local hasVendorOpt = blockedVendorSample ~= nil
+          local hasAuctionOpt = blockedAuctionSample ~= nil
+          local sampleName = blockedVendorSample or blockedAuctionSample
+          for _, rc in ipairs(rareCandidates or {}) do
+            if not sampleName and rc.recipe then sampleName = SPP.Data:GetRecipeName(rc.recipe) end
+            if rc.acquisitionKind == "vendor-optional" or rc.acquisitionKind == "vendor-unconfirmed" then
+              hasVendorOpt = true
+            else
+              hasAuctionOpt = true
+            end
+          end
+          if hasVendorOpt and hasAuctionOpt then
+            message = T("No trainer recipe at skill %d — enable Vendor trips or scan Auction recipes.", skill)
+          elseif hasVendorOpt then
+            message = sampleName
+              and T("No trainer recipe at skill %d — enable Vendor trips (e.g. %s).", skill, sampleName)
+              or T("No trainer recipe at skill %d — enable Vendor trips.", skill)
+          else
+            message = sampleName
+              and T("No trainer recipe at skill %d — scan the Auction House for recipe scrolls (e.g. %s).", skill, sampleName)
+              or T("No trainer recipe at skill %d — scan the Auction House for recipe scrolls.", skill)
+          end
+        else
+          message = T("No usable recipe at skill %d", skill)
+        end
         return nil, message, priceScan
       end
     else
