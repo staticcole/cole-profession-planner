@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.53-tbc
+----------
+
+- Full audit across all 10 professions on both WoW Forever and TBC Classic:
+  - Blocked intermediate reagent decomposition via unlearned vendor/drop/quest/reputation recipes (such as Bolt of Imbued Netherweave, Thorium Tube, Thorium Widget, Truesilver Transformer, Delicate Arcanite Converter, Shadow Oil, Heavy Knothide Leather, Large Prismatic Shard) and specialization-locked recipes unless your character or alt actually knows them (or the route has already acquired them).
+  - Restored missing Classic trainer/default sources on WoW Forever for 18 standard recipes (Copper Tube, Copper Modulator, Crafted Heavy/Solid Shot, Hi-Impact Mithril Slugs, Mithril Gyro-Shot, Salt Shaker, Cloak Resistance enchants, Leatherworking quivers/ammo pouches, and Basic Campfire).
+  - Replaced bare "No usable recipe at skill X" errors with clear, actionable hints telling you when to enable Vendor trips or scan Auction recipes (with an example recipe name) whenever a profession runs out of trainer-only recipes.
+
 0.9.52-tbc
 ----------
 

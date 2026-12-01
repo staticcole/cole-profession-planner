@@ -223,13 +223,24 @@ function SPP.Price:CanCraftRecipe(recipe, options)
     return false
   end
 
-  -- For non-active helper professions (e.g. Mining when leveling Engineering), do not decompose via
-  -- quest/raid/drop recipes (such as Smelt Dark Iron or Smelt Elementium) unless actually known.
-  if ranks and options.activeProfession and prof ~= options.activeProfession
-    and SPP.Data and SPP.Data.IsCommonRecipe
+  -- Do not decompose intermediates via specialization-locked recipes unless the player has that specialization.
+  if ranks and SPP.Data and SPP.Data.GetRecipeSpecialization then
+    local reqSpec = SPP.Data:GetRecipeSpecialization(recipe, options.maxExpansion or 2, options.maxPhase or 9)
+    if reqSpec then
+      local hasSpec = (options.knownRecipes and options.knownRecipes[reqSpec])
+        or (IsSpellKnown and IsSpellKnown(reqSpec))
+        or (IsPlayerSpell and IsPlayerSpell(reqSpec))
+      if not hasSpec then return false end
+    end
+  end
+
+  -- Do not decompose intermediates via non-trainer (vendor/drop/quest/reputation) recipes unless
+  -- the recipe is already known on this character/alt or already acquired earlier in this route.
+  if ranks and SPP.Data and SPP.Data.IsCommonRecipe
     and not SPP.Data:IsCommonRecipe(recipe, options.maxExpansion or 2, options.maxPhase or 9) then
     local spellId = recipe[SPP.R.SPELL]
     local known = (options.knownRecipes and options.knownRecipes[spellId])
+      or (options.acquiredRecipes and options.acquiredRecipes[spellId])
       or (IsSpellKnown and IsSpellKnown(spellId))
       or (IsPlayerSpell and IsPlayerSpell(spellId))
       or (SPP.Client and SPP.Client.GetCharactersKnowingRecipe and #SPP.Client:GetCharactersKnowingRecipe(spellId) > 0)

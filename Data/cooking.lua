@@ -1,6 +1,6 @@
 -- Generated file. Do not edit by hand.
 SPP.Data:RegisterProfession("cooking", {
-  {818,"Basic Campfire",1,1,1,nil,1,nil,1,1,25,50,75,{27},{4470,1}},
+  {818,"Basic Campfire",1,1,1,nil,1,nil,1,1,25,50,75,{31},{4470,1}},
   {2538,"Charred Wolf Meat",1,1,1,2679,1,nil,1,1,45,65,85,{1},{2672,1}},
   {2539,"Spiced Wolf Meat",1,1,1,2680,1,nil,10,10,50,70,90,{267,268,269,270,271,272,273,274,275,276,277,278,279,280},{2672,1,2678,1}},
   {2540,"Roasted Boar Meat",1,1,1,2681,1,nil,1,1,45,65,85,{1},{769,1}},
