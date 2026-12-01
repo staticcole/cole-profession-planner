@@ -196,6 +196,18 @@ local function editBox(parent, width, numeric)
   return edit
 end
 
+local function syncSearchBoxPlaceholder(control)
+  if not control then return end
+  local text = control.GetText and control:GetText() or ""
+  local hasText = text ~= ""
+  if control.Instructions and control.Instructions.SetShown then
+    control.Instructions:SetShown(not hasText)
+  end
+  if control.clearButton and control.clearButton.SetShown then
+    control.clearButton:SetShown(hasText)
+  end
+end
+
 local function searchBox(parent, width)
   local ok, edit = pcall(CreateFrame, "EditBox", nil, parent, "SearchBoxTemplate")
   if not ok or not edit then
@@ -203,6 +215,7 @@ local function searchBox(parent, width)
   end
   edit:SetSize(width, 22)
   edit:SetAutoFocus(false)
+  syncSearchBoxPlaceholder(edit)
   return edit
 end
 
@@ -449,6 +462,83 @@ local function formatSignedCoins(copper)
   return "+" .. formatTooltipCoins(copper)
 end
 
+local function getRecipeItemAuctionInfo(itemId)
+  if not itemId then return nil end
+  if SPP.Auctionator and SPP.Auctionator.GetVolumeUnitPrice then
+    local volPrice, volRecord = SPP.Auctionator:GetVolumeUnitPrice(itemId)
+    if volPrice and volPrice > 0 then
+      return volPrice, volRecord and volRecord.timestamp or nil, "Cole AH Scan"
+    end
+  end
+  if SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    local scanPrice, scanRecord = SPP.VanillaScanner:GetStoredPrice(itemId)
+    if scanPrice and scanPrice > 0 then
+      return scanPrice, scanRecord and scanRecord.timestamp or nil, "Cole AH Scan"
+    end
+  end
+  if SPP.Price and SPP.Price.GetAuctionPrice then
+    local extPrice, extProvider = SPP.Price:GetAuctionPrice(itemId)
+    if extPrice and extPrice > 0 then
+      return extPrice, nil, extProvider
+    end
+  end
+  return nil
+end
+
+local function formatScanAge(timestamp)
+  if not timestamp or timestamp <= 0 then return "" end
+  if SPP.VanillaScanner and SPP.VanillaScanner.FormatAge then
+    return SPP.VanillaScanner:FormatAge(currentTime() - timestamp)
+  end
+  return ""
+end
+
+function SPP.UI:AppendPurchasableRecipeTooltip(tooltip, recipe, options)
+  if not tooltip or not recipe then return end
+  options = options or {}
+  local exp = options.expansion or self.expansion or 2
+  local phase = options.phase or self.phase or 6
+  local recipeItem = recipe[SPP.R.RECIPE_ITEM]
+  local acquisitionKind = options.acquisitionKind
+
+  if recipeItem then
+    local sourceLabel = SPP.Data and SPP.Data.GetPrimarySourceLabel
+      and SPP.Data:GetPrimarySourceLabel(recipe, exp, phase) or nil
+    if acquisitionKind == "auction" then
+      tooltip:AddDoubleLine(T("Found at"), T("Auction House"), 1, 0.82, 0, 0.45, 1, 0.75)
+      if sourceLabel then
+        tooltip:AddDoubleLine(T("Original source"), sourceLabel, 1, 0.82, 0, 0.72, 0.86, 1)
+      end
+    elseif options.includeSourceSummary and sourceLabel then
+      tooltip:AddDoubleLine(T("Recipe Source"), sourceLabel, 1, 0.82, 0, 0.72, 0.86, 1)
+    end
+
+    local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(recipeItem)
+    if vendorBase and vendorBase > 0 then
+      local activeVendor, activePct = SPP.Data:GetDiscountedVendorPrice(recipeItem)
+      local vLabel = activePct > 0 and T("Recipe Vendor (-%d%%)", activePct) or T("Recipe Vendor")
+      tooltip:AddDoubleLine(vLabel, formatTooltipCoins(activeVendor), 1, 0.82, 0, 1, 1, 1)
+    end
+
+    local ahPrice, ahTimestamp = getRecipeItemAuctionInfo(recipeItem)
+    if ahPrice and ahPrice > 0 then
+      local age = formatScanAge(ahTimestamp)
+      local ahLabel = age ~= "" and T("Recipe on AH (%s)", age) or T("Recipe on AH")
+      tooltip:AddDoubleLine(ahLabel, formatTooltipCoins(ahPrice), 1, 0.82, 0, 1, 1, 1)
+    else
+      tooltip:AddDoubleLine(T("Recipe on AH"), T("No AH price"), 1, 0.82, 0, 0.6, 0.6, 0.6)
+    end
+  end
+
+  if options.includeCraftCost then
+    local craftCost = SPP.Price and SPP.Price.GetRecipeCost
+      and SPP.Price:GetRecipeCost(recipe, { maxExpansion = exp, maxPhase = phase }) or nil
+    if craftCost then
+      tooltip:AddDoubleLine(T("Cost per craft"), formatTooltipCoins(craftCost), 1, 0.82, 0, 1, 1, 1)
+    end
+  end
+end
+
 local function setRowRecipe(row, recipe, skill)
   row.recipe = recipe
   if not recipe then row:Hide() return end
@@ -605,6 +695,15 @@ function SPP.UI:CreateRecipeRow(parent, index)
       local phaseSuffix = recipe[SPP.R.PHASE_EXACT] == 1 and "" or T(" (assumed)")
       GameTooltip:AddLine(EXPANSIONS[recipe[SPP.R.EXPANSION]] .. " - " .. T("Phase %d", recipe[SPP.R.PHASE]) .. phaseSuffix, 0.7, 0.8, 1)
     end
+    if recipe[SPP.R.RECIPE_ITEM] then
+      GameTooltip:AddLine(" ")
+      SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, recipe, {
+        expansion = SPP.UI.expansion,
+        phase = SPP.UI.phase,
+        includeSourceSummary = false,
+        includeCraftCost = false
+      })
+    end
     for _, source in ipairs(SPP.Data:GetAvailableSources(recipe, SPP.UI.expansion, SPP.UI.phase)) do
       local expansion = EXPANSIONS[source[SPP.S.EXPANSION]] or T("Unknown")
       GameTooltip:AddLine(" ")
@@ -725,6 +824,11 @@ function SPP.UI:CreatePlanRow(parent, index)
     GameTooltip:AddDoubleLine(T("Skill"), self.step.fromSkill .. " - " .. self.step.toSkill, 0.7, 0.8, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Expected crafts"), string.format("%.1f", self.step.expectedCrafts), 0.7, 0.8, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Craft time"), formatDuration(self.step.craftSeconds, self.step.craftTimeEstimated), 0.7, 0.8, 1, 1, 1, 1)
+    local stepCraftCost = SPP.Price and SPP.Price.GetRecipeCost
+      and SPP.Price:GetRecipeCost(self.step.recipe, { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase }) or nil
+    if stepCraftCost then
+      GameTooltip:AddDoubleLine(T("Cost per craft"), formatTooltipCoins(stepCraftCost), 0.7, 0.8, 1, 1, 1, 1)
+    end
     if SPP.UI.plan and SPP.UI.plan.subtractVendorSell and (self.step.vendorRecovery or 0) > 0 then
       GameTooltip:AddDoubleLine(T("Gross Material Cost"), formatTooltipCoins(self.step.grossCost or self.step.cost), 0.7, 0.8, 1, 1, 1, 1)
       GameTooltip:AddDoubleLine(T("Vendor Sellback"), "-" .. formatTooltipCoins(self.step.vendorRecovery), 0.7, 0.8, 1, 0.45, 1, 0.45)
@@ -738,7 +842,7 @@ function SPP.UI:CreatePlanRow(parent, index)
         GameTooltip:AddLine(T("Required progression craft; planned exactly once without assuming a skill-up at this level."), 1, 0.82, 0.2, true)
       end
     end
-    if self.step.acquisitionKind then
+    if self.step.acquisitionKind or self.step.recipe[SPP.R.RECIPE_ITEM] then
       GameTooltip:AddLine(" ")
       if self.step.acquisitionKind == "trainer" then
         GameTooltip:AddLine(T("Recipe must be trained before this step."), 1, 0.82, 0.2, true)
@@ -748,6 +852,15 @@ function SPP.UI:CreatePlanRow(parent, index)
         GameTooltip:AddLine(T("Buy and learn %s before this step.", SPP.Data:GetItemName(self.step.recipeItem)), 1, 0.82, 0.2, true)
       elseif self.step.acquisitionKind == "auction" then
         GameTooltip:AddLine(T("Buy and learn %s; a fresh auction listing was confirmed.", SPP.Data:GetItemName(self.step.recipeItem)), 1, 0.82, 0.2, true)
+      end
+      if self.step.recipe[SPP.R.RECIPE_ITEM] then
+        SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, self.step.recipe, {
+          acquisitionKind = self.step.acquisitionKind,
+          expansion = SPP.UI.expansion,
+          phase = SPP.UI.phase,
+          includeSourceSummary = self.step.acquisitionKind ~= "auction",
+          includeCraftCost = false
+        })
       end
       for _, source in ipairs(SPP.Data:GetAvailableSources(self.step.recipe, SPP.UI.expansion, SPP.UI.phase)) do
         GameTooltip:AddLine(SPP.Data:GetSourceText(source, false), 0.8, 0.9, 1, true)
@@ -824,7 +937,26 @@ function SPP.UI:CreateShoppingRow(parent, index)
     GameTooltip:SetText(material.name, 1, 1, 1)
     if material.recipe then
       GameTooltip:AddLine(T("Recipe required by the leveling route."), 1, 0.82, 0.2, true)
-      GameTooltip:AddLine(SPP.Data:GetSourceSummary(material.recipe, SPP.UI.expansion, SPP.UI.phase), 0.8, 0.9, 1, true)
+      local acquisitionKind
+      for _, step in ipairs(SPP.UI.plan and SPP.UI.plan.steps or {}) do
+        if step.acquisitionItem == material.itemId or step.recipeItem == material.itemId then
+          acquisitionKind = step.acquisitionKind
+          break
+        end
+      end
+      SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, material.recipe, {
+        acquisitionKind = acquisitionKind,
+        expansion = SPP.UI.expansion,
+        phase = SPP.UI.phase,
+        includeSourceSummary = true,
+        includeCraftCost = true
+      })
+      local sources = SPP.Data:GetAvailableSources(material.recipe, SPP.UI.expansion, SPP.UI.phase)
+      for idx = 1, math.min(3, #sources) do
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(SPP.Data:GetSourceText(sources[idx], false), 0.8, 0.9, 1, true)
+      end
+      GameTooltip:AddLine(" ")
       GameTooltip:AddLine(T("Click to see every source and map location."), 0.45, 1, 0.45, true)
     else
       local unitPrice, provider
@@ -967,6 +1099,13 @@ function SPP.UI:CreateRecipeOptionsFrame()
       elseif row.entry.acquisitionKind == "vendor-unconfirmed" then
         GameTooltip:AddLine(T("The route does not assume this recipe until vendor stock or an auction listing is confirmed."), 1, 0.82, 0.2, true)
       end
+      SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, recipe, {
+        acquisitionKind = row.entry.acquisitionKind,
+        expansion = self.expansion,
+        phase = self.phase,
+        includeSourceSummary = false,
+        includeCraftCost = true
+      })
       for _, source in ipairs(SPP.Data:GetAvailableSources(recipe, self.expansion, self.phase)) do
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(SPP.Data:GetSourceText(source, true), 0.85, 0.9, 1, true)
@@ -1508,7 +1647,18 @@ function SPP.UI:Create()
 
   self.search = searchBox(self.browserPanel, 194)
   self.search:SetPoint("TOPLEFT", 12, -9)
-  self.search:SetScript("OnTextChanged", function() self.offset = 0 self:UpdateBrowser() end)
+  local hookSearch = self.search.HookScript or self.search.SetScript
+  hookSearch(self.search, "OnTextChanged", function(control)
+    syncSearchBoxPlaceholder(control)
+    self.offset = 0
+    self:UpdateBrowser()
+  end)
+  hookSearch(self.search, "OnEditFocusGained", function(control)
+    syncSearchBoxPlaceholder(control)
+  end)
+  hookSearch(self.search, "OnEditFocusLost", function(control)
+    syncSearchBoxPlaceholder(control)
+  end)
   self.search:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
   self.search:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
 

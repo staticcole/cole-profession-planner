@@ -250,6 +250,40 @@ function SPP.Companion:CreateFrame(parent)
   frame.actionNote:SetJustifyH("LEFT")
   constrainLine(frame.actionNote, 16, 1, false)
 
+  local function showActiveStepTooltip(owner)
+    local recipe = frame.activeRecipe
+    local step = frame.activeStep
+    if not recipe or not GameTooltip then return end
+    local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
+    local exp = (SPP.UI and SPP.UI.expansion) or (client and client.expansion) or 2
+    local phase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText(SPP.Data:GetRecipeName(recipe), 1, 1, 1)
+    if SPP.UI and SPP.UI.AppendPurchasableRecipeTooltip then
+      SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, recipe, {
+        acquisitionKind = step and step.acquisitionKind or nil,
+        expansion = exp,
+        phase = phase,
+        includeSourceSummary = not step or step.acquisitionKind ~= "auction",
+        includeCraftCost = true
+      })
+    end
+    local sources = SPP.Data and SPP.Data.GetAvailableSources and SPP.Data:GetAvailableSources(recipe, exp, phase) or {}
+    for idx = 1, math.min(3, #sources) do
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(SPP.Data:GetSourceText(sources[idx], false), 0.8, 0.9, 1, true)
+    end
+    GameTooltip:Show()
+  end
+
+  frame.recipeHover = CreateFrame("Frame", nil, frame)
+  frame.recipeHover:SetPoint("TOPLEFT", 12, -64)
+  frame.recipeHover:SetPoint("TOPRIGHT", -12, -64)
+  frame.recipeHover:SetHeight(58)
+  if frame.recipeHover.EnableMouse then frame.recipeHover:EnableMouse(true) end
+  frame.recipeHover:SetScript("OnEnter", showActiveStepTooltip)
+  frame.recipeHover:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
   frame.reagentRows = {}
   for index = 1, 4 do
     local row = CreateFrame("Frame", nil, frame)
@@ -294,6 +328,12 @@ function SPP.Companion:CreateFrame(parent)
     local ok, message = SPP.Companion:SelectRecipeInWindow(frame.activeRecipe, SPP.Companion.activeMode)
     if not ok and message then print("|cff75c94fCole:|r " .. message) end
   end)
+  frame.selectButton:SetScript("OnEnter", function(btn)
+    if frame.selectMode == "sources" and frame.activeRecipe then
+      showActiveStepTooltip(btn)
+    end
+  end)
+  frame.selectButton:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
   frame.plannerButton = button(frame, T("Recalc Route"), 118, 22)
   frame.plannerButton:SetPoint("BOTTOMRIGHT", -14, 14)
@@ -357,6 +397,7 @@ function SPP.Companion:Update()
   local step, stepIndex, nextStep, completed = self:GetActiveStep(plan, rank, bagCounts)
   if completed or not step then
     frame.activeRecipe = nil
+    frame.activeStep = nil
     frame.progress:SetText(T("Target %d reached!", plan.toSkill or rank or 0))
     frame.icon:SetTexture(UNKNOWN_ICON)
     frame.recipeName:SetText(T("Route completed"))
@@ -373,6 +414,7 @@ function SPP.Companion:Update()
 
   local recipe = step.recipe
   frame.activeRecipe = recipe
+  frame.activeStep = step
   local remainingCrafts = self:EstimateRemainingCrafts(step, rank)
   frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
   local texture = SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]])

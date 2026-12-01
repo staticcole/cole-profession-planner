@@ -28,6 +28,10 @@ local function formatAge(seconds)
   return T("%dd ago", math.floor(hours / 24))
 end
 
+function SPP.VanillaScanner:FormatAge(seconds)
+  return formatAge(seconds)
+end
+
 function SPP.VanillaScanner:GetApiMode()
   if C_AuctionHouse and C_AuctionHouse.SendSearchQuery and C_AuctionHouse.MakeItemKey then
     return "modern"
@@ -1128,10 +1132,22 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
     local age = record and record.timestamp and formatAge(currentTime() - record.timestamp) or ""
     local leftLabel = age ~= "" and T("Auction (%s)", age) or T("Auction")
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(price), 1, 0.82, 0, 1, 1, 1)
+  elseif recipe then
+    tooltip:AddDoubleLine(T("Auction"), T("No AH price"), 1, 0.82, 0, 0.6, 0.6, 0.6)
   end
 
   if sellPrice and sellPrice > 0 then
     tooltip:AddDoubleLine(T("Vendor Sell"), formatTooltipCoins(sellPrice), 1, 0.82, 0, 1, 1, 1)
+  end
+
+  if recipe and SPP.Data and SPP.Data.GetPrimarySourceLabel then
+    local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
+    local maxExpansion = (SPP.UI and SPP.UI.expansion) or (client and client.expansion) or 2
+    local maxPhase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6
+    local sourceLabel = SPP.Data:GetPrimarySourceLabel(recipe, maxExpansion, maxPhase)
+    if sourceLabel then
+      tooltip:AddDoubleLine(T("Recipe Source"), sourceLabel, 1, 0.82, 0, 0.72, 0.86, 1)
+    end
   end
 
   if deMeta and SPP.Disenchant and SPP.Disenchant.AppendTooltip then

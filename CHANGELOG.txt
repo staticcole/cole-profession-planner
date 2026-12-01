@@ -1,6 +1,15 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.49-tbc
+----------
+
+- Enhanced tooltips for purchasable and drop recipes across the Leveling Route, Shopping List, Recipe acquisition window, Recipe Library, docked Leveling Guide, and recipe scroll items:
+  - Shows where the recipe is found (vendor or mob + zone, plus Auction House + original source when bought from the AH).
+  - Shows the recipe's discounted Vendor price (if sold by a vendor) and current Auction House price (with scan age, or "No AH price" when unlisted).
+  - Shows the Cost per craft (material cost of crafting 1x of the recipe) on route steps, shopping recipes, recipe options, and the Leveling Guide.
+- Fixed the Recipe Library search box so the "Search" / "Поиск" placeholder text disappears immediately as soon as you start typing and reappears when cleared.
+
 0.9.48-tbc
 ----------
 

@@ -346,6 +346,50 @@ function SPP.Data:GetSourceSummary(recipe, maxExpansion, maxPhase)
   return "[" .. kind .. "] " .. detail .. (#sources > 1 and ("  +" .. (#sources - 1)) or "")
 end
 
+function SPP.Data:GetPrimarySourceLabel(recipe, maxExpansion, maxPhase)
+  local sources = self:GetAvailableSources(recipe, maxExpansion, maxPhase)
+  if #sources == 0 then return nil end
+  local best = sources[1]
+  local bestRank = 99
+  for _, source in ipairs(sources) do
+    local sType = source[SPP.S.TYPE]
+    local rank = 50
+    if sType == 2 then
+      rank = DUNGEON_VENDOR_NPCS[source[SPP.S.NPC_ID]] and 2 or 1
+    elseif sType == 6 then
+      rank = 3
+    elseif sType == 4 then
+      rank = 4
+    elseif sType == 3 then
+      rank = 5
+    elseif sType == 7 then
+      rank = 6
+    elseif sType == 1 or sType == 0 then
+      rank = 7
+    end
+    if rank < bestRank then
+      best = source
+      bestRank = rank
+    end
+  end
+  local kind = self:GetSourceKind(best)
+  local firstLine = self:GetSourceText(best, false):match("^[^\n]+") or ""
+  local detail = firstLine:gsub("^" .. kind:gsub("([^%w])", "%%%1") .. ":?%s*", "")
+  if kind == T("Reputation vendor") then
+    local repPrefix = T("Reputation"):gsub("([^%w])", "%%%1")
+    detail = detail:gsub("^" .. repPrefix .. ":?%s*", "")
+    if best[SPP.S.NPC_NAME] and not detail:find(best[SPP.S.NPC_NAME], 1, true) then
+      detail = best[SPP.S.NPC_NAME] .. " — " .. detail
+    end
+  end
+  local location = best[SPP.S.LOCATION]
+  if location and location ~= "" and not detail:find(location, 1, true) then
+    detail = detail ~= "" and (detail .. " (" .. location .. ")") or location
+  end
+  local extraCount = #sources > 1 and (" (+" .. (#sources - 1) .. ")") or ""
+  return "[" .. kind .. "] " .. detail .. extraCount
+end
+
 function SPP.Data:GetMappableSource(recipe, maxExpansion, maxPhase)
   return self:GetMappableSources(recipe, maxExpansion, maxPhase)[1]
 end
