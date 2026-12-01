@@ -8,6 +8,8 @@ local BLOCK_SKILL_POINTS = 5
 local ECONOMY_SWITCH_THRESHOLD = 0.015
 local FAST_SWITCH_THRESHOLD = 0.05
 local RETURN_RECIPE_BIAS = 1.05
+local INTERMEDIATE_CREDIT_RATIO = 0.85
+local INTERMEDIATE_STOCK_CAP = 45
 local REFRESH_QUANTITY_CAP = 500
 local VENDOR_STOCK_TTL_SECONDS = 10 * 60
 
@@ -42,7 +44,7 @@ local function getRecipeVendorRecovery(recipe, expectedCrafts, options)
   return expectedCrafts * (recipe[SPP.R.OUTPUT_QTY] or 1) * sellPrice
 end
 
-local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options)
+local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options, intermediateOutputs)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
@@ -74,6 +76,24 @@ local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, invento
   local netVendorDelta = vendorRecovery - vendorClawback
   -- Clamp per-craft net cost at 0 for scoring so a vendor-profitable green recipe cannot exploit 1/chance.
   local scoredCost = trackVendor and math.max(0, total - netVendorDelta) or total
+  -- Intermediate-craft lookahead: credit output items that will be consumed by higher-skill recipes in this route.
+  if intermediateOutputs then
+    local outputItem = recipe[SPP.R.OUTPUT]
+    local demandCap = outputItem and intermediateOutputs[outputItem]
+    if demandCap and demandCap > 0 then
+      local currentStock = (craftedStock and craftedStock[outputItem]) or 0
+      local produced = expectedCrafts * (recipe[SPP.R.OUTPUT_QTY] or 1)
+      local usefulQty = math.min(produced, math.max(0, demandCap - currentStock))
+      if usefulQty > 0 then
+        local outPrice = SPP.Price:GetEffectivePrice(outputItem, options, {})
+        if outPrice and outPrice > 0 then
+          local unitCredit = math.min(outPrice, total / math.max(0.001, produced))
+          local credit = usefulQty * unitCredit * INTERMEDIATE_CREDIT_RATIO
+          scoredCost = math.max(0, scoredCost - credit)
+        end
+      end
+    end
+  end
   return total, nil, craftedTrial, inventoryTrial, shopping, usedInventory, netVendorDelta, scoredCost
 end
 
@@ -90,7 +110,7 @@ local function mergeShopping(target, source)
   end
 end
 
-local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inventoryStock, options, blockLimit)
+local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inventoryStock, options, blockLimit, intermediateOutputs)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
@@ -102,7 +122,7 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
     if chance <= 0 then break end
     local crafts = 1 / chance
     local grossCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta, scoredCost =
-      recipeCostWithStock(recipe, crafts, craftedTrial, inventoryTrial, options)
+      recipeCostWithStock(recipe, crafts, craftedTrial, inventoryTrial, options, intermediateOutputs)
     if not grossCost then return nil, missingItem end
     totalGross = totalGross + grossCost
     totalScored = totalScored + (scoredCost or grossCost)
@@ -161,14 +181,22 @@ local function shouldSwitchRecipe(previous, best, routeMode)
   return savings >= ECONOMY_SWITCH_THRESHOLD
 end
 
+local function isSpellKnownByPlayer(spellId, options)
+  if not spellId then return false end
+  return (options and options.knownRecipes and options.knownRecipes[spellId])
+    or (IsSpellKnown and IsSpellKnown(spellId))
+    or (IsPlayerSpell and IsPlayerSpell(spellId))
+    or false
+end
+
 local function isRecipeKnown(recipe, options)
-  local spellId = recipe[SPP.R.SPELL]
-  return options.knownRecipes and options.knownRecipes[spellId]
-    or IsSpellKnown and IsSpellKnown(spellId)
-    or IsPlayerSpell and IsPlayerSpell(spellId)
+  return isSpellKnownByPlayer(recipe[SPP.R.SPELL], options)
 end
 
 local function shouldEvaluateRecipe(recipe, options)
+  if SPP.Data and SPP.Data.IsCooldownRecipe and SPP.Data:IsCooldownRecipe(recipe) then
+    return false
+  end
   if not isRecipeKnown(recipe, options)
     and SPP.Data:IsSeasonalRecipe(recipe, options.maxExpansion or 2, options.maxPhase or 9) then
     return false
@@ -280,6 +308,13 @@ end
 
 local function getRecipeAccess(recipe, options, acquiredRecipes)
   local spellId = recipe[SPP.R.SPELL]
+  if options and options._bannedSpells and options._bannedSpells[spellId] then
+    return false
+  end
+  -- Never build leveling steps on long-cooldown crafts (Mooncloth 4d, Transmutes 20-48h, Void Sphere, etc.)
+  if SPP.Data and SPP.Data.IsCooldownRecipe and SPP.Data:IsCooldownRecipe(recipe) then
+    return false, nil, nil, "cooldown"
+  end
   if isRecipeKnown(recipe, options) then return true end
   if acquiredRecipes[spellId] then return true end
   local maxExpansion, maxPhase = options.maxExpansion or 2, options.maxPhase or 9
@@ -288,9 +323,22 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
     return false, recipeItem, nil, "seasonal"
   end
   if SPP.Data:IsCommonRecipe(recipe, maxExpansion, maxPhase) then
+    local reqSpec = SPP.Data.GetRecipeSpecialization and SPP.Data:GetRecipeSpecialization(recipe, maxExpansion, maxPhase) or nil
+    if reqSpec and not isSpellKnownByPlayer(reqSpec, options) then
+      return false, nil, nil, "specialization"
+    end
     return true, nil, nil, "trainer"
   end
   local vendorRecipe = SPP.Data:IsVendorRecipe(recipe, maxExpansion, maxPhase)
+  local dungeonOnlyVendor = vendorRecipe and SPP.Data.IsDungeonVendorOnly
+    and SPP.Data:IsDungeonVendorOnly(recipe, maxExpansion, maxPhase) or false
+  local discountedVendorPrice = nil
+  if vendorRecipe and recipeItem then
+    if SPP.Data.GetDiscountedVendorPrice then
+      discountedVendorPrice = SPP.Data:GetDiscountedVendorPrice(recipeItem)
+    end
+    discountedVendorPrice = discountedVendorPrice or SPP.Data:GetVendorPrice(recipeItem) or 0
+  end
   if vendorRecipe then
     if recipeItem and options.inventory and (options.inventory[recipeItem] or 0) >= 1 then
       return true, nil, nil, "owned", recipeItem
@@ -299,14 +347,14 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
     local stock = recipeItem and ColeProfessionPlannerDB and ColeProfessionPlannerDB.vendorRecipeStock
       and ColeProfessionPlannerDB.vendorRecipeStock[recipeItem] or nil
     local freshStock = stock and currentTime() - (stock.checkedAt or 0) <= VENDOR_STOCK_TTL_SECONDS
-    if options.includeVendorRecipes and (not limited or (freshStock and stock.available)) then
-      return true, recipeItem, SPP.Data:GetVendorPrice(recipeItem) or 0, "vendor", recipeItem
+    if options.includeVendorRecipes and not dungeonOnlyVendor and (not limited or (freshStock and stock.available)) then
+      return true, recipeItem, discountedVendorPrice or 0, "vendor", recipeItem
     end
   end
   local blockedKind = vendorRecipe
-    and (options.includeVendorRecipes and "vendor-unconfirmed" or "vendor-optional")
+    and (dungeonOnlyVendor and "dungeon-vendor" or (options.includeVendorRecipes and "vendor-unconfirmed" or "vendor-optional"))
     or nil
-  local blockedCost = vendorRecipe and (SPP.Data:GetVendorPrice(recipeItem) or 0) or nil
+  local blockedCost = vendorRecipe and (discountedVendorPrice or 0) or nil
   if not options.includeRareRecipes then return false, recipeItem, blockedCost, blockedKind, recipeItem end
   if not recipeItem then return false end
   local available, price
@@ -327,6 +375,42 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
   end
   local kind = blockedKind or "auction"
   return false, recipeItem, blockedCost, kind, recipeItem
+end
+
+local function computeIntermediateOutputs(recipes, startSkill, targetSkill, options)
+  local maxExp, maxPhase = options.maxExpansion or 2, options.maxPhase or 9
+  local producedAt = {}
+  for _, recipe in ipairs(recipes) do
+    local out = recipe[SPP.R.OUTPUT]
+    if out and not isProgressionRecipe(recipe)
+      and SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], maxExp, maxPhase)
+      and recipe[SPP.R.LEARN] < targetSkill and recipe[SPP.R.GRAY] > startSkill then
+      local allowed = getRecipeAccess(recipe, options, {})
+      if allowed then
+        if not producedAt[out] or recipe[SPP.R.LEARN] < producedAt[out] then
+          producedAt[out] = recipe[SPP.R.LEARN]
+        end
+      end
+    end
+  end
+  local demand = {}
+  for _, recipe in ipairs(recipes) do
+    if not isProgressionRecipe(recipe)
+      and SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], maxExp, maxPhase)
+      and recipe[SPP.R.LEARN] < targetSkill and recipe[SPP.R.GRAY] > startSkill then
+      local allowed = getRecipeAccess(recipe, options, {})
+      if allowed then
+        local reagents = recipe[SPP.R.REAGENTS] or {}
+        for i = 1, #reagents, 2 do
+          local itemId, qty = reagents[i], reagents[i + 1] or 1
+          if producedAt[itemId] and recipe[SPP.R.LEARN] >= producedAt[itemId] then
+            demand[itemId] = math.min(INTERMEDIATE_STOCK_CAP, (demand[itemId] or 0) + qty * 5)
+          end
+        end
+      end
+    end
+  end
+  return next(demand) and demand or nil
 end
 
 local function getRecipeUnitNetCost(recipe, options)
@@ -538,6 +622,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     end
   end
   local baseline = computeBaselinePerSkill(recipes, startSkill, targetSkill, options, acquiredRecipes)
+  local intermediateOutputs = (routeMode == "economy" and options._useIntermediateLookahead)
+    and computeIntermediateOutputs(recipes, startSkill, targetSkill, options) or nil
   local stepBlockLimit = routeMode == "fast" and BLOCK_SKILL_POINTS or 1
   local skill = startSkill
   local completedMandatorySpells = {}
@@ -623,7 +709,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], options.maxExpansion or 2, options.maxPhase or 9)
         and not isProgressionRecipe(recipe) and recipe[SPP.R.LEARN] <= skill then
         local block, missingItem = evaluateRecipeBlock(
-          recipe, skill, blockTargetSkill, craftedStock, inventoryStock, options, stepBlockLimit
+          recipe, skill, blockTargetSkill, craftedStock, inventoryStock, options, stepBlockLimit, intermediateOutputs
         )
         if block then
             local allowed, acquisitionItem, acquisitionCost, acquisitionKind, recipeItem = getRecipeAccess(
@@ -833,18 +919,67 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     calculatedAt = currentTime(),
     selection = selectionText
   }
-  -- Mathematical guarantee: Economy never returns a route more expensive than Fast on the same inputs.
+  -- Mathematical guarantees for Economy mode:
+  -- 1) Compare against intermediate-craft lookahead (craft useful bolts/powders/hides first) & Fast mode; keep cheapest.
+  -- 2) Prune any purchased recipe scroll whose full-route cost did not pay for itself.
   if routeMode == "economy" and not options._skipCrossCheck then
-    local fastOpts = {}
-    for k, v in pairs(options) do fastOpts[k] = v end
-    fastOpts.routeMode = "fast"
-    fastOpts._skipCrossCheck = true
-    local fastPlan = self:Build(profession, startSkill, targetSkill, fastOpts)
-    if fastPlan and fastPlan.totalCost and fastPlan.totalCost + 0.01 < plan.totalCost then
+    local function cloneOpts(extra)
+      local copy = {}
+      for k, v in pairs(options) do copy[k] = v end
+      copy._skipCrossCheck = true
+      if extra then for k, v in pairs(extra) do copy[k] = v end end
+      return copy
+    end
+
+    local bestPlan = plan
+    local lookaheadPlan = self:Build(profession, startSkill, targetSkill, cloneOpts({ _useIntermediateLookahead = true }))
+    if lookaheadPlan and lookaheadPlan.totalCost and lookaheadPlan.totalCost + 0.01 < bestPlan.totalCost then
+      bestPlan = lookaheadPlan
+    end
+
+    local fastPlan = self:Build(profession, startSkill, targetSkill, cloneOpts({ routeMode = "fast" }))
+    if fastPlan and fastPlan.totalCost and fastPlan.totalCost + 0.01 < bestPlan.totalCost then
       fastPlan.routeMode = "economy"
       fastPlan.selection = selectionText
-      return fastPlan
+      bestPlan = fastPlan
     end
+
+    -- Verify every paid recipe scroll in bestPlan actually lowers total route cost (prune up to 3 paid scrolls)
+    local banned = {}
+    for k, v in pairs(options._bannedSpells or {}) do banned[k] = v end
+    local usedLookahead = (bestPlan == lookaheadPlan)
+    for _ = 1, 3 do
+      local paid = {}
+      for _, st in ipairs(bestPlan.steps or {}) do
+        if st.acquisitionItem and st.recipe and not st.mandatory then
+          local spellId = st.recipe[SPP.R.SPELL]
+          if spellId and not banned[spellId] and not paid[spellId] then
+            paid[spellId] = true
+          end
+        end
+      end
+      local improved = false
+      for spellId in pairs(paid) do
+        local trialBanned = {}
+        for k, v in pairs(banned) do trialBanned[k] = v end
+        trialBanned[spellId] = true
+        local trial = self:Build(profession, startSkill, targetSkill, cloneOpts({
+          _bannedSpells = trialBanned,
+          _useIntermediateLookahead = usedLookahead
+        }))
+        if trial and trial.totalCost and trial.totalCost + 0.01 < bestPlan.totalCost then
+          bestPlan = trial
+          banned = trialBanned
+          improved = true
+          break
+        end
+      end
+      if not improved then break end
+    end
+
+    bestPlan.routeMode = "economy"
+    bestPlan.selection = selectionText
+    return bestPlan
   end
   return plan
 end
