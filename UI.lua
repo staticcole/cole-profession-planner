@@ -539,6 +539,23 @@ function SPP.UI:AppendPurchasableRecipeTooltip(tooltip, recipe, options)
   end
 end
 
+local function buildBrowserPriceOptions(recipe)
+  local available = SPP.Client and SPP.Client.GetAvailableProfessions and SPP.Client:GetAvailableProfessions() or nil
+  local ranks = SPP.Client and SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or nil
+  local recipeProf = recipe and recipe[SPP.R.PROFESSION] or SPP.UI.profession
+  if available and not next(available) then available = nil end
+  if available and recipeProf then available[recipeProf] = true end
+  local activeSkill = math.max((ranks and recipeProf and ranks[recipeProf]) or 0, (recipe and recipe[SPP.R.LEARN]) or 1)
+  return {
+    maxExpansion = SPP.UI.expansion,
+    maxPhase = SPP.UI.phase,
+    availableProfessions = available,
+    professionRanks = ranks,
+    activeProfession = recipeProf,
+    activeSkill = activeSkill
+  }
+end
+
 local function setRowRecipe(row, recipe, skill)
   row.recipe = recipe
   if not recipe then row:Hide() return end
@@ -556,7 +573,7 @@ local function setRowRecipe(row, recipe, skill)
   row.range:SetText(string.format("|cffff8000%d|r / |cffffe626%d|r / |cff40e659%d|r / |cff999999%d|r",
     recipe[SPP.R.ORANGE], recipe[SPP.R.YELLOW], recipe[SPP.R.GREEN], recipe[SPP.R.GRAY]))
   row.source:SetText(SPP.Data:GetSourceSummary(recipe, SPP.UI.expansion, SPP.UI.phase))
-  local priceOpts = { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase }
+  local priceOpts = buildBrowserPriceOptions(recipe)
   if row.craftCost then
     local cost = SPP.Price:GetRecipeCost(recipe, priceOpts)
     row.craftCost:SetText(cost and formatTooltipCoins(cost) or "|cff666666—|r")
@@ -719,7 +736,7 @@ function SPP.UI:CreateRecipeRow(parent, index)
     for i = 1, #reagents, 2 do
       GameTooltip:AddDoubleLine(SPP.Data:GetItemName(reagents[i]), "x" .. reagents[i + 1], 1, 0.82, 0, 1, 1, 1)
     end
-    local priceOptions = { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase }
+    local priceOptions = buildBrowserPriceOptions(recipe)
     local cost = SPP.Price:GetRecipeCost(recipe, priceOptions)
     GameTooltip:AddLine(" ")
     GameTooltip:AddDoubleLine(T("Craft Cost"), formatTooltipCoins(cost), 1, 0.82, 0, 1, 1, 1)
@@ -869,9 +886,26 @@ function SPP.UI:CreatePlanRow(parent, index)
         GameTooltip:AddLine(SPP.Data:GetSourceText(source, false), 0.8, 0.9, 1, true)
       end
     end
+    local recipeReagents = self.step.recipe[SPP.R.REAGENTS] or {}
+    local materials = getStepMaterialRows(self.step)
+    local materialIds = {}
+    for _, m in ipairs(materials) do materialIds[m.itemId] = true end
+    local decomposed = false
+    for i = 1, #recipeReagents, 2 do
+      if #materials > 0 and not materialIds[recipeReagents[i]] then
+        decomposed = true
+        break
+      end
+    end
+    if decomposed and #recipeReagents > 0 then
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(T("Recipe reagents (per craft)"), 0.7, 0.85, 1)
+      for i = 1, #recipeReagents, 2 do
+        GameTooltip:AddDoubleLine(SPP.Data:GetItemName(recipeReagents[i]), "x" .. tostring(recipeReagents[i + 1]), 0.85, 0.9, 1, 1, 1, 1)
+      end
+    end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(T("Shopping materials for this step"), 1, 0.82, 0)
-    local materials = getStepMaterialRows(self.step)
     if #materials == 0 then
       GameTooltip:AddLine(T("None; covered by bags or earlier crafted outputs."), 0.55, 0.85, 0.55, true)
     else
@@ -1292,6 +1326,7 @@ end
 
 function SPP.UI:GetPricingOptions()
   local available = SPP.Client:GetAvailableProfessions()
+  local ranks = SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or {}
   available[self.profession] = true
   local includeRareRecipes
   if self.includeRareRecipes then
@@ -1324,20 +1359,26 @@ function SPP.UI:GetPricingOptions()
     skipUnavailableProgression = skipUnavailableProgression,
     subtractVendorSell = subtractVendorSell,
     routeMode = self.routeMode == "fast" and "fast" or "economy",
-    knownRecipes = self.knownRecipes, availableProfessions = available
+    knownRecipes = self.knownRecipes,
+    availableProfessions = available,
+    professionRanks = ranks,
+    activeProfession = self.profession,
+    activeSkill = self.skill
   }
 end
 
 function SPP.UI:UpdateMiningNote()
   if not self.miningNote then return end
   if not BAR_RELATED_PROFESSIONS[self.profession] then self.miningNote:Hide() return end
-  local currentMining = SPP.Client:GetProfessions().mining ~= nil
-  local availableMining = SPP.Client:HasAvailableProfession("mining")
-  if currentMining then
-    self.miningNote:SetText(T("Mining available: ore smelting is included in price comparisons."))
+  local currentMining = SPP.Client:GetProfessions().mining
+  local ranks = SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or {}
+  local miningRank = ranks.mining
+  if currentMining and (not miningRank or (currentMining.rank or 0) >= miningRank) then
+    local rank = currentMining.rank or 0
+    self.miningNote:SetText(T("Mining (%d): ore smelting up to skill %d is included.", rank, rank))
     self.miningNote:SetTextColor(0.45, 1, 0.45)
-  elseif availableMining then
-    self.miningNote:SetText(T("Mining alt recorded: ore smelting is included in price comparisons."))
+  elseif miningRank then
+    self.miningNote:SetText(T("Mining alt (%d): ore smelting up to skill %d is included.", miningRank, miningRank))
     self.miningNote:SetTextColor(0.45, 1, 0.45)
   else
     self.miningNote:SetText(T("No Mining recorded: bars stay direct. Log into a Mining alt once to enable ore pricing."))
@@ -2217,7 +2258,7 @@ function SPP.UI:UpdateBrowser()
   self.filtered = {}
   local query = self.search and self.search:GetText():lower() or ""
   local filterMode = self.browserFilter or "all"
-  local priceOptions = { maxExpansion = self.expansion, maxPhase = self.phase }
+  local priceOptions = buildBrowserPriceOptions(nil)
   local profitBySpell, costBySpell = {}, {}
   local profitableCount = 0
 

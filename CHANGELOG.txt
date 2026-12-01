@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.51-tbc
+----------
+
+- Fixed a bug where having Mining at a low skill level still expanded high-level bars (such as Steel Bar at 165, Mithril Bar at 175, or Thorium Bar at 230+) into raw ore and coal that your character could not smelt yet.
+- The planner, Recipe Library, craft-page overlay, and recipe tooltips now strictly check your actual profession skill rank (including same-realm alts) before decomposing any bar or intermediate craft, and no longer auto-decompose via cooldown recipes (Mooncloth, Transmutes) or unlearned quest/raid recipes (Smelt Dark Iron, Smelt Elementium).
+- The Mining status line in Settings now shows the exact Mining skill level being applied (e.g. "Mining (150): ore smelting up to skill 150 is included.").
+- Route step tooltips now show "Recipe reagents (per craft)" above "Shopping materials for this step" whenever raw materials are purchased for smelting or sub-crafting.
+
 0.9.50-tbc
 ----------
 

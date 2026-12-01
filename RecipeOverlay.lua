@@ -61,10 +61,16 @@ end
 function SPP.RecipeOverlay:ComputeCostSummary(recipe, selected)
   local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or {}
   local available = SPP.Client and SPP.Client.GetAvailableProfessions and SPP.Client:GetAvailableProfessions() or nil
+  local ranks = SPP.Client and SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or nil
+  local recipeProf = recipe and recipe[SPP.R.PROFESSION] or nil
+  local activeSkill = recipeProf and ranks and ranks[recipeProf] or (recipe and recipe[SPP.R.LEARN]) or nil
   local priceOptions = {
     maxExpansion = (SPP.UI and SPP.UI.expansion) or client.expansion or 2,
     maxPhase = (SPP.UI and SPP.UI.phase) or client.phase or 6,
-    availableProfessions = available
+    availableProfessions = available,
+    professionRanks = ranks,
+    activeProfession = recipeProf,
+    activeSkill = activeSkill
   }
 
   local lines, total, missingCount = {}, 0, 0
