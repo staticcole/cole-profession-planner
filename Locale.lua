@@ -340,9 +340,18 @@ local RU = {
   ["No usable recipe at skill %d"] = "Нет подходящего рецепта на навыке %d",
   ["Fast: up to %d-point blocks, %d%% faster to switch"] = "Быстро: блоки до %d очк., смена от %d%% быстрее",
   ["Economy: up to %d-point blocks, %d%% minimum savings to switch"] = "Эконом: блоки до %d очк., смена от %d%% выгоды",
+  ["Economy: optimal cost (%.1f%% switch threshold)"] = "Эконом: оптимальная цена (порог %.1f%%)",
   [" | vendor trips allowed"] = " | с вендорами",
   [" | no vendor travel"] = " | без поездок",
+  [" | vendor sellback"] = " | сдача вендору",
   [" | missing requirements skipped"] = " | пропуск недост.",
+  ["Vendor sellback"] = "Сдача вендору",
+  ["Subtract vendor sell price"] = "Вычитать продажу вендору",
+  ["Subtracts guaranteed vendor sell value of crafted items (excluding intermediates reused in later steps) to compute true net leveling cost."] = "Вычитает гарантированную цену сдачи готовых предметов вендору (кроме полуфабрикатов для следующих шагов) для расчёта реальных затрат.",
+  ["Gross Material Cost"] = "Стоимость материалов",
+  ["Vendor Sellback"] = "Возврат от вендора",
+  ["Net Route Cost"] = "Чистые затраты",
+  ["\nVendor sellback: -%s"] = "\nВозврат вендору: -%s",
 
   -- UI.lua (Main window, Settings, Route, Shopping List, Recipe Library, Recipe Options)
   ["Fast - orange first"] = "Быстро (оранжевые)",

@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.43-tbc
+----------
+
+- Improved Economy route planning so it truly finds the cheapest path: removed the 12% switching inertia and the permanent recipe lockout that could cause overpaying after using free bag items, and guaranteed Economy routes are never more expensive than Fast routes.
+- Improved vendor and Auction House recipe evaluation: one-time recipe scroll prices are now amortized across the full range where the recipe saves gold, and recipes seen during Scan Full AH are now automatically eligible for your route.
+- Added a Vendor sellback checkbox in Settings (on by default) to subtract guaranteed vendor resale value of crafted items (excluding intermediates reused in later steps), with a Gross / Vendor Sellback / Net cost breakdown in tooltips.
+
 0.9.42-tbc
 ----------
 

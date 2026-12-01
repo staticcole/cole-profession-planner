@@ -714,6 +714,10 @@ function SPP.UI:CreatePlanRow(parent, index)
     GameTooltip:AddDoubleLine(T("Skill"), self.step.fromSkill .. " - " .. self.step.toSkill, 0.7, 0.8, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Expected crafts"), string.format("%.1f", self.step.expectedCrafts), 0.7, 0.8, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Craft time"), formatDuration(self.step.craftSeconds, self.step.craftTimeEstimated), 0.7, 0.8, 1, 1, 1, 1)
+    if SPP.UI.plan and SPP.UI.plan.subtractVendorSell and (self.step.vendorRecovery or 0) > 0 then
+      GameTooltip:AddDoubleLine(T("Gross Material Cost"), formatTooltipCoins(self.step.grossCost or self.step.cost), 0.7, 0.8, 1, 1, 1, 1)
+      GameTooltip:AddDoubleLine(T("Vendor Sellback"), "-" .. formatTooltipCoins(self.step.vendorRecovery), 0.7, 0.8, 1, 0.45, 1, 0.45)
+    end
     if self.step.mandatory then
       if self.step.recipe[SPP.R.REQUIRED] then
         GameTooltip:AddLine(T("Required reusable profession tool; planned exactly once unless it is already in the selected inventory."), 1, 0.82, 0.2, true)
@@ -1154,11 +1158,18 @@ function SPP.UI:GetPricingOptions()
   else
     skipUnavailableProgression = self.skipUnavailableProgressionValue == true
   end
+  local subtractVendorSell
+  if self.subtractVendorSell then
+    subtractVendorSell = self.subtractVendorSell:GetChecked() == true
+  else
+    subtractVendorSell = self.subtractVendorSellValue ~= false
+  end
   return {
     maxExpansion = self.expansion, maxPhase = self.phase,
     includeRareRecipes = includeRareRecipes,
     includeVendorRecipes = includeVendorRecipes,
     skipUnavailableProgression = skipUnavailableProgression,
+    subtractVendorSell = subtractVendorSell,
     routeMode = self.routeMode == "fast" and "fast" or "economy",
     knownRecipes = self.knownRecipes, availableProfessions = available
   }
@@ -1220,6 +1231,7 @@ function SPP.UI:LoadSavedPlan(profession)
   self.routeMode = plan.routeMode
   self.includeVendorRecipesValue = plan.includeVendorRecipes == true
   self.skipUnavailableProgressionValue = plan.skipUnavailableProgression == true
+  self.subtractVendorSellValue = plan.subtractVendorSell == true
   self.plan, self.planMessage = plan, nil
   self.planOffset, self.shoppingOffset = 0, 0
   local client = SPP.Client:GetInfo()
@@ -1236,6 +1248,9 @@ function SPP.UI:LoadSavedPlan(profession)
   if self.includeVendorRecipes then self.includeVendorRecipes:SetChecked(self.includeVendorRecipesValue) end
   if self.skipUnavailableProgression then
     self.skipUnavailableProgression:SetChecked(self.skipUnavailableProgressionValue)
+  end
+  if self.subtractVendorSell then
+    self.subtractVendorSell:SetChecked(self.subtractVendorSellValue)
   end
   if self.fromBox then self.fromBox:SetText(plan.fromSkill) end
   if self.toBox then self.toBox:SetText(plan.toSkill) end
@@ -1264,6 +1279,7 @@ function SPP.UI:Create()
   self.includeRareRecipesValue = ColeProfessionPlannerDB.includeRareRecipes ~= false
   self.includeVendorRecipesValue = ColeProfessionPlannerDB.includeVendorRecipes == true
   self.skipUnavailableProgressionValue = ColeProfessionPlannerDB.skipUnavailableProgression == true
+  self.subtractVendorSellValue = ColeProfessionPlannerDB.subtractVendorSell ~= false
   self:LoadSavedPlan(ColeProfessionPlannerDB.lastPlanProfession)
 
   local frame = CreateFrame("Frame", "ColeProfessionPlannerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -1747,9 +1763,9 @@ function SPP.UI:Create()
     (ColeProfessionPlannerDB and ColeProfessionPlannerDB.vendorDiscount ~= nil) and ColeProfessionPlannerDB.vendorDiscount or "auto",
     currentDiscountLabel())
 
-  local cbShift = yShift - 44
+  local cbShift = yShift - 42
   self.useBags = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.useBags:SetSize(22, 22)
+  self.useBags:SetSize(21, 21)
   self.useBags:SetPoint("TOPLEFT", 10, -240 + cbShift)
   self.useBags:SetChecked(self.useBagsValue)
   self.useBagsLabel = label(self.settingsPanel, T("Bags/bank"))
@@ -1770,8 +1786,8 @@ function SPP.UI:Create()
   end)
   self.useBags:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.useAlts = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.useAlts:SetSize(22, 22)
-  self.useAlts:SetPoint("TOPLEFT", 10, -264 + cbShift)
+  self.useAlts:SetSize(21, 21)
+  self.useAlts:SetPoint("TOPLEFT", 10, -261 + cbShift)
   self.useAlts:SetChecked(ColeProfessionPlannerDB.useAltInventory == true)
   self.useAltsLabel = label(self.settingsPanel, T("Alts/banks"))
   self.useAltsLabel:SetPoint("LEFT", self.useAlts, "RIGHT", 3, 0)
@@ -1790,8 +1806,8 @@ function SPP.UI:Create()
   end)
   self.useAlts:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.includeRareRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.includeRareRecipes:SetSize(22, 22)
-  self.includeRareRecipes:SetPoint("TOPLEFT", 10, -288 + cbShift)
+  self.includeRareRecipes:SetSize(21, 21)
+  self.includeRareRecipes:SetPoint("TOPLEFT", 10, -282 + cbShift)
   self.includeRareRecipes:SetChecked(self.includeRareRecipesValue)
   self.includeRareRecipesLabel = label(self.settingsPanel, T("Auction recipes"))
   self.includeRareRecipesLabel:SetPoint("LEFT", self.includeRareRecipes, "RIGHT", 3, 0)
@@ -1809,8 +1825,8 @@ function SPP.UI:Create()
   self.includeRareRecipes:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.includeVendorRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.includeVendorRecipes:SetSize(22, 22)
-  self.includeVendorRecipes:SetPoint("TOPLEFT", 10, -312 + cbShift)
+  self.includeVendorRecipes:SetSize(21, 21)
+  self.includeVendorRecipes:SetPoint("TOPLEFT", 10, -303 + cbShift)
   self.includeVendorRecipes:SetChecked(self.includeVendorRecipesValue)
   self.includeVendorRecipesLabel = label(self.settingsPanel, T("Vendor trips"))
   self.includeVendorRecipesLabel:SetPoint("LEFT", self.includeVendorRecipes, "RIGHT", 3, 0)
@@ -1830,8 +1846,8 @@ function SPP.UI:Create()
   self.includeVendorRecipes:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.skipUnavailableProgression = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.skipUnavailableProgression:SetSize(22, 22)
-  self.skipUnavailableProgression:SetPoint("TOPLEFT", 10, -336 + cbShift)
+  self.skipUnavailableProgression:SetSize(21, 21)
+  self.skipUnavailableProgression:SetPoint("TOPLEFT", 10, -324 + cbShift)
   self.skipUnavailableProgression:SetChecked(self.skipUnavailableProgressionValue)
   self.skipUnavailableProgressionLabel = label(self.settingsPanel, T("Skip missing reqs"))
   self.skipUnavailableProgressionLabel:SetPoint("LEFT", self.skipUnavailableProgression, "RIGHT", 3, 0)
@@ -1852,17 +1868,39 @@ function SPP.UI:Create()
   end)
   self.skipUnavailableProgression:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+  self.subtractVendorSell = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
+  self.subtractVendorSell:SetSize(21, 21)
+  self.subtractVendorSell:SetPoint("TOPLEFT", 10, -345 + cbShift)
+  self.subtractVendorSell:SetChecked(self.subtractVendorSellValue)
+  self.subtractVendorSellLabel = label(self.settingsPanel, T("Vendor sellback"))
+  self.subtractVendorSellLabel:SetPoint("LEFT", self.subtractVendorSell, "RIGHT", 3, 0)
+  self.subtractVendorSellLabel:SetWidth(180)
+  self.subtractVendorSellLabel:SetJustifyH("LEFT")
+  self.subtractVendorSell:SetScript("OnClick", function(control)
+    local enabled = control:GetChecked() == true
+    self.subtractVendorSellValue = enabled
+    ColeProfessionPlannerDB.subtractVendorSell = enabled
+    if self.plan and not self.plan.priceDiscovery then self:BuildPlan() end
+  end)
+  self.subtractVendorSell:SetScript("OnEnter", function(control)
+    GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
+    GameTooltip:SetText(T("Subtract vendor sell price"))
+    GameTooltip:AddLine(T("Subtracts guaranteed vendor sell value of crafted items (excluding intermediates reused in later steps) to compute true net leveling cost."), 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  self.subtractVendorSell:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
   self.buildButton = button(self.settingsPanel, T("Calculate Route"), 220, 28)
-  self.buildButton:SetPoint("TOPLEFT", 12, -368 + cbShift)
+  self.buildButton:SetPoint("TOPLEFT", 12, -374 + cbShift)
   self.buildButton:SetScript("OnClick", function() self:BuildPlan() end)
 
   self.totalLabel = label(self.settingsPanel, "")
-  self.totalLabel:SetPoint("TOPLEFT", 12, -406 + cbShift)
+  self.totalLabel:SetPoint("TOPLEFT", 12, -410 + cbShift)
   self.totalLabel:SetWidth(220)
   self.totalLabel:SetJustifyH("LEFT")
   self.totalLabel:SetFontObject("GameFontNormal")
   self.selectionLabel = label(self.settingsPanel, "", "GameFontDisableSmall")
-  self.selectionLabel:SetPoint("TOPLEFT", 12, -428 + cbShift)
+  self.selectionLabel:SetPoint("TOPLEFT", 12, -430 + cbShift)
   self.selectionLabel:SetWidth(220)
   self.selectionLabel:SetJustifyH("LEFT")
   self.miningNote = label(self.settingsPanel, "")
@@ -1878,6 +1916,19 @@ function SPP.UI:Create()
   self.kpiCost = createStatPill(self.routePanel, T("Estimated Cost"))
   self.kpiCost:SetPoint("TOPLEFT", 8, -36)
   self.kpiCost:SetWidth(182)
+  self.kpiCost:EnableMouse(true)
+  self.kpiCost:SetScript("OnEnter", function(pill)
+    if not self.plan or self.plan.priceDiscovery then return end
+    GameTooltip:SetOwner(pill, "ANCHOR_BOTTOM")
+    GameTooltip:SetText(T("Estimated Cost"), 1, 1, 1)
+    GameTooltip:AddDoubleLine(T("Gross Material Cost"), formatTooltipCoins(self.plan.grossCost or self.plan.totalCost), 1, 0.82, 0, 1, 1, 1)
+    if self.plan.subtractVendorSell and (self.plan.vendorRecovery or 0) > 0 then
+      GameTooltip:AddDoubleLine(T("Vendor Sellback"), "-" .. formatTooltipCoins(self.plan.vendorRecovery), 1, 0.82, 0, 0.45, 1, 0.45)
+      GameTooltip:AddDoubleLine(T("Net Route Cost"), formatTooltipCoins(self.plan.totalCost), 1, 0.82, 0, 1, 1, 1)
+    end
+    GameTooltip:Show()
+  end)
+  self.kpiCost:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.kpiSkill = createStatPill(self.routePanel, T("Skill Path"))
   self.kpiSkill:SetPoint("LEFT", self.kpiCost, "RIGHT", 6, 0)
   self.kpiSkill:SetWidth(144)
@@ -2283,7 +2334,9 @@ function SPP.UI:UpdatePlanRows()
     local selection = self.plan and self.plan.selection or T(self.routeMode == "fast"
       and "Fast: orange recipes first"
       or "Economy: green recipes allowed")
-    self.selectionLabel:SetText(selection .. (self.plan and T("\nCraft time: %s", formatDuration(totalSeconds)) or ""))
+    local sellbackLine = (self.plan and self.plan.subtractVendorSell and (self.plan.vendorRecovery or 0) > 0)
+      and T("\nVendor sellback: -%s", formatTooltipCoins(self.plan.vendorRecovery)) or ""
+    self.selectionLabel:SetText(selection .. (self.plan and T("\nCraft time: %s", formatDuration(totalSeconds)) or "") .. sellbackLine)
   end
   self.listButton:SetText(T(self.plan and self.plan.priceDiscovery and "Create scan list" or "Create list"))
   self.searchButton:SetText(T(self.plan and self.plan.priceDiscovery and "Scan prices at Auction House" or "Search at Auction House"))
@@ -2612,6 +2665,7 @@ function SPP.UI:ApplyLocale()
   if self.includeRareRecipesLabel then self.includeRareRecipesLabel:SetText(T("Auction recipes")) end
   if self.includeVendorRecipesLabel then self.includeVendorRecipesLabel:SetText(T("Vendor trips")) end
   if self.skipUnavailableProgressionLabel then self.skipUnavailableProgressionLabel:SetText(T("Skip missing reqs")) end
+  if self.subtractVendorSellLabel then self.subtractVendorSellLabel:SetText(T("Vendor sellback")) end
   if self.buildButton then self.buildButton:SetText(T("Calculate Route")) end
   if self.kpiCost and self.kpiCost.label then self.kpiCost.label:SetText(T("Estimated Cost")) end
   if self.kpiSkill and self.kpiSkill.label then self.kpiSkill.label:SetText(T("Skill Path")) end
