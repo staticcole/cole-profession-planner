@@ -829,6 +829,9 @@ function SPP.UI:CreatePlanRow(parent, index)
     if stepCraftCost then
       GameTooltip:AddDoubleLine(T("Cost per craft"), formatTooltipCoins(stepCraftCost), 0.7, 0.8, 1, 1, 1, 1)
     end
+    if (self.step.acquisitionCost or 0) > 0 then
+      GameTooltip:AddDoubleLine(T("Recipe Cost"), formatTooltipCoins(self.step.acquisitionCost), 0.7, 0.8, 1, 1, 0.82, 0.2)
+    end
     if SPP.UI.plan and SPP.UI.plan.subtractVendorSell and (self.step.vendorRecovery or 0) > 0 then
       GameTooltip:AddDoubleLine(T("Gross Material Cost"), formatTooltipCoins(self.step.grossCost or self.step.cost), 0.7, 0.8, 1, 1, 1, 1)
       GameTooltip:AddDoubleLine(T("Vendor Sellback"), "-" .. formatTooltipCoins(self.step.vendorRecovery), 0.7, 0.8, 1, 0.45, 1, 0.45)
@@ -2644,6 +2647,19 @@ function SPP.UI:OnVendorRecipesUpdated(count)
   end
 end
 
+local function shoppingRowUnitPrice(material)
+  if not material then return nil end
+  if material.vendor then return material.vendorPrice end
+  if material.recipe then
+    if material.plannedPrice and material.plannedPrice > 0 then
+      return material.plannedPrice
+    end
+    local ahPrice = SPP.Price and SPP.Price.GetAuctionPrice and SPP.Price:GetAuctionPrice(material.itemId) or nil
+    if ahPrice and ahPrice > 0 then return ahPrice end
+  end
+  return SPP.Price:GetUnitPrice(material.itemId)
+end
+
 function SPP.UI:UpdateShoppingRows()
   self.shoppingRowsData = SPP.Auctionator:GetShoppingRows(self.plan)
   local auctionRows = SPP.Auctionator:GetShoppingRows(self.plan, true)
@@ -2656,7 +2672,7 @@ function SPP.UI:UpdateShoppingRows()
       row:Hide()
     else
       row.material = material
-      local unitPrice = material.vendor and material.vendorPrice or SPP.Price:GetUnitPrice(material.itemId)
+      local unitPrice = shoppingRowUnitPrice(material)
       row.icon:SetTexture(itemTexture(material.itemId))
       row.name:SetText(material.vendor and (material.name .. " |cff75c94f" .. T("(Vendor)") .. "|r") or material.name)
       if material.recipe then
@@ -2684,7 +2700,7 @@ function SPP.UI:UpdateShoppingRows()
     self.shoppingScrollBar:Update(self.shoppingOffset or 0, VISIBLE_SHOPPING_ROWS, #self.shoppingRowsData)
   end
   for _, material in ipairs(self.shoppingRowsData) do
-    local unitPrice = material.vendor and material.vendorPrice or SPP.Price:GetUnitPrice(material.itemId)
+    local unitPrice = shoppingRowUnitPrice(material)
     if unitPrice then estimatedTotal = estimatedTotal + unitPrice * material.quantity end
     if material.vendor then vendorCount = vendorCount + 1 end
   end

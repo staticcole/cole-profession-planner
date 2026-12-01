@@ -1,6 +1,17 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.50-tbc
+----------
+
+- Fixed several edge cases where purchasable recipe prices were missed or misdisplayed in leveling routes and Shopping Lists:
+  - Vendor and limited-stock recipes planned from the Auction House now display their real Auction House price in the Shopping List (matching Estimated Cost) and remain included in Search at Auction House instead of being labeled "(Vendor)" at 0c or vendor price.
+  - Fixed AH browse scans on non-commodity recipe scrolls so listings with a valid buyout price are always recorded as available for the route planner.
+  - Completing a full AH scan now clears stale single-item scan records so sold-out recipes are never treated as still listed, and newer targeted scans confirming 0 listings now override older full-scan prices.
+  - Drop, quest, and reputation recipe scrolls already in your bags or bank are now recognized as owned and free (0c).
+  - Filled in official vendor buy prices for 120+ WoW Forever and 170+ TBC Classic vendor scrolls that previously had 0c vendor prices.
+  - Added a dedicated "Recipe Cost" line to route step tooltips whenever a step includes buying a recipe scroll.
+
 0.9.49-tbc
 ----------
 

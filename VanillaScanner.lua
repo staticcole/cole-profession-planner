@@ -74,10 +74,14 @@ function SPP.VanillaScanner:GetStoredPrice(itemId)
 
   local itemRecords = ColeProfessionPlannerDB and ColeProfessionPlannerDB.vanillaPrices
   local itemRec = itemRecords and itemRecords[itemId]
-  if itemRec and itemRec.timestamp and (now - itemRec.timestamp) <= VANILLA_PRICE_TTL_SECONDS
-    and itemRec.price and itemRec.price > 0 then
-    if not bestRecord or (itemRec.timestamp >= bestRecord.timestamp) then
-      bestRecord, bestSource = itemRec, "Cole AH Scan"
+  if itemRec and itemRec.timestamp and (now - itemRec.timestamp) <= VANILLA_PRICE_TTL_SECONDS then
+    if itemRec.price and itemRec.price > 0 then
+      if not bestRecord or (itemRec.timestamp >= bestRecord.timestamp) then
+        bestRecord, bestSource = itemRec, "Cole AH Scan"
+      end
+    elseif (itemRec.available or 0) == 0 and bestRecord and itemRec.timestamp >= bestRecord.timestamp then
+      -- A newer targeted scan explicitly confirmed this item has 0 listings on the AH.
+      return nil, itemRec, "Cole AH Scan"
     end
   end
 
@@ -168,15 +172,19 @@ function SPP.VanillaScanner:FinishFullScan(cancelledReason)
     if not cancelledReason then
       if wipe then
         wipe(ColeProfessionPlannerDB.fullScanPrices)
+        if ColeProfessionPlannerDB.vanillaPrices then wipe(ColeProfessionPlannerDB.vanillaPrices) end
       else
         ColeProfessionPlannerDB.fullScanPrices = {}
+        ColeProfessionPlannerDB.vanillaPrices = {}
       end
     end
     for itemId, entry in pairs(collected) do
       if entry.price and entry.price > 0 then
+        local avail = tonumber(entry.available) or 0
+        if avail <= 0 then avail = 1 end
         ColeProfessionPlannerDB.fullScanPrices[itemId] = {
           price = entry.price,
-          available = entry.available or 0,
+          available = avail,
           timestamp = now
         }
         itemCount = itemCount + 1
@@ -222,6 +230,7 @@ function SPP.VanillaScanner:RecordFullScanItem(itemId, unitPrice, quantity)
   unitPrice = tonumber(unitPrice)
   quantity = tonumber(quantity) or 0
   if not itemId or not unitPrice or unitPrice <= 0 then return end
+  if quantity <= 0 then quantity = 1 end
   local collected = self.fullScanCollected
   local existing = collected[itemId]
   if not existing then
@@ -856,16 +865,18 @@ function SPP.VanillaScanner:RecordPassivePrices(pricesByItem)
   for itemId, entry in pairs(pricesByItem) do
     local price = entry and tonumber(entry.price)
     if itemId and price and price > 0 then
+      local avail = tonumber(entry.available) or 0
+      if avail <= 0 then avail = 1 end
       local rec = {
         price = price,
-        available = entry.available or 0,
+        available = avail,
         timestamp = now
       }
       ColeProfessionPlannerDB.vanillaPrices[itemId] = rec
       if fullPrices then
         fullPrices[itemId] = {
           price = price,
-          available = entry.available or 0,
+          available = avail,
           timestamp = now
         }
       end
@@ -892,12 +903,14 @@ function SPP.VanillaScanner:HandlePassiveEvent(event, arg1)
       local itemId = row and row.itemKey and row.itemKey.itemID
       local minPrice = row and row.minPrice
       if itemId and minPrice and minPrice > 0 then
+        local qty = tonumber(row.totalQuantity) or 0
+        if qty <= 0 then qty = 1 end
         local cur = prices[itemId]
         if not cur then
-          prices[itemId] = { price = minPrice, available = row.totalQuantity or 0 }
+          prices[itemId] = { price = minPrice, available = qty }
         else
           if minPrice < cur.price then cur.price = minPrice end
-          cur.available = cur.available + (row.totalQuantity or 0)
+          cur.available = cur.available + qty
         end
       end
     end
@@ -909,12 +922,14 @@ function SPP.VanillaScanner:HandlePassiveEvent(event, arg1)
       local itemId = row and row.itemKey and row.itemKey.itemID
       local minPrice = row and row.minPrice
       if itemId and minPrice and minPrice > 0 then
+        local qty = tonumber(row.totalQuantity) or 0
+        if qty <= 0 then qty = 1 end
         local cur = prices[itemId]
         if not cur then
-          prices[itemId] = { price = minPrice, available = row.totalQuantity or 0 }
+          prices[itemId] = { price = minPrice, available = qty }
         else
           if minPrice < cur.price then cur.price = minPrice end
-          cur.available = cur.available + (row.totalQuantity or 0)
+          cur.available = cur.available + qty
         end
       end
     end

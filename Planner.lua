@@ -329,6 +329,9 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
     end
     return true, nil, nil, "trainer"
   end
+  if recipeItem and options.inventory and (options.inventory[recipeItem] or 0) >= 1 then
+    return true, nil, 0, "owned", recipeItem
+  end
   local vendorRecipe = SPP.Data:IsVendorRecipe(recipe, maxExpansion, maxPhase)
   local dungeonOnlyVendor = vendorRecipe and SPP.Data.IsDungeonVendorOnly
     and SPP.Data:IsDungeonVendorOnly(recipe, maxExpansion, maxPhase) or false
@@ -340,9 +343,6 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
     discountedVendorPrice = discountedVendorPrice or SPP.Data:GetVendorPrice(recipeItem) or 0
   end
   if vendorRecipe then
-    if recipeItem and options.inventory and (options.inventory[recipeItem] or 0) >= 1 then
-      return true, nil, nil, "owned", recipeItem
-    end
     local limited = SPP.Data:IsLimitedVendorRecipe(recipe, maxExpansion, maxPhase)
     local stock = recipeItem and ColeProfessionPlannerDB and ColeProfessionPlannerDB.vendorRecipeStock
       and ColeProfessionPlannerDB.vendorRecipeStock[recipeItem] or nil
@@ -368,8 +368,8 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
   local volFreshAbsent = volRec and volRec.timestamp and (currentTime() - volRec.timestamp) <= (30 * 60)
     and (volRec.available or 0) == 0
   if not volFreshAbsent and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
-    local storedPrice, record = SPP.VanillaScanner:GetStoredPrice(recipeItem)
-    if storedPrice and storedPrice > 0 and (not record or (record.available or 1) > 0) then
+    local storedPrice = SPP.VanillaScanner:GetStoredPrice(recipeItem)
+    if storedPrice and storedPrice > 0 then
       return true, recipeItem, storedPrice, "auction", recipeItem
     end
   end
@@ -601,6 +601,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   SPP.Price:ClearCache()
   local refreshShopping = self:BuildRefreshShopping(profession, startSkill, targetSkill, options)
   local steps, grossTotal, vendorRecoveryTotal, shopping = {}, 0, 0, {}
+  local acquisitionByItem = {}
   local skippedMissingItems = {}
   local craftedStock = {}
   local inventoryStock = SPP.Inventory:Copy(options.inventory)
@@ -663,6 +664,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       if acquisitionItem then
         shopping[acquisitionItem] = (shopping[acquisitionItem] or 0) + 1
         stepMaterials[acquisitionItem] = (stepMaterials[acquisitionItem] or 0) + 1
+        acquisitionByItem[acquisitionItem] = { kind = acquisitionKind, cost = acquisitionCost or 0 }
       end
       if acquisitionKind then acquiredRecipes[mandatoryRecipe[SPP.R.SPELL]] = true end
       local craftSeconds, craftTimeEstimated = getRecipeCraftTime(mandatoryRecipe)
@@ -687,6 +689,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         usedInventory = stepUsedInventory,
         acquisitionItem = acquisitionItem,
         acquisitionKind = acquisitionKind,
+        acquisitionCost = acquisitionCost or 0,
         recipeItem = recipeItem,
         mandatory = true,
         skillGain = skillGain
@@ -833,6 +836,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     if best.acquisitionItem then
       shopping[best.acquisitionItem] = (shopping[best.acquisitionItem] or 0) + 1
       stepMaterials[best.acquisitionItem] = (stepMaterials[best.acquisitionItem] or 0) + 1
+      acquisitionByItem[best.acquisitionItem] = { kind = best.acquisitionKind, cost = best.acquisitionCost or 0 }
     end
     if best.acquisitionKind then
       acquiredRecipes[best.recipe[SPP.R.SPELL]] = true
@@ -859,6 +863,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       previous.usedInventory = previous.usedInventory or best.usedInventory
       previous.acquisitionItem = previous.acquisitionItem or best.acquisitionItem
       previous.acquisitionKind = previous.acquisitionKind or best.acquisitionKind
+      previous.acquisitionCost = (previous.acquisitionCost or 0) + (best.acquisitionCost or 0)
       previous.recipeItem = previous.recipeItem or best.recipeItem
     else
       table.insert(steps, {
@@ -876,6 +881,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         usedInventory = best.usedInventory,
         acquisitionItem = best.acquisitionItem,
         acquisitionKind = best.acquisitionKind,
+        acquisitionCost = best.acquisitionCost or 0,
         recipeItem = best.recipeItem
       })
     end
@@ -910,7 +916,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     skipUnavailableProgression = options.skipUnavailableProgression == true,
     subtractVendorSell = subtractVendorSell,
     totalCost = total, grossCost = grossTotal, vendorRecovery = netRecovery,
-    steps = steps, shopping = shopping, usedInventory = inventoryApplied,
+    steps = steps, shopping = shopping, acquisitionByItem = acquisitionByItem, usedInventory = inventoryApplied,
     refreshShopping = refreshShopping,
     recipeOpportunities = recipeOpportunities,
     seasonalExclusions = seasonalExclusions,
@@ -1035,6 +1041,7 @@ function SPP.Planner:SerializePlan(plan)
       usedInventory = step.usedInventory,
       acquisitionItem = step.acquisitionItem,
       acquisitionKind = step.acquisitionKind,
+      acquisitionCost = step.acquisitionCost,
       recipeItem = step.recipeItem,
       mandatory = step.mandatory,
       skillGain = step.skillGain
@@ -1089,6 +1096,7 @@ function SPP.Planner:RestorePlan(saved)
     calculatedAt = saved.calculatedAt,
     selection = saved.selection,
     shopping = copyNumberMap(saved.shopping),
+    acquisitionByItem = {},
     steps = {},
     recipeOpportunities = {},
     seasonalExclusions = {},
@@ -1111,11 +1119,18 @@ function SPP.Planner:RestorePlan(saved)
       usedInventory = savedStep.usedInventory,
       acquisitionItem = savedStep.acquisitionItem,
       acquisitionKind = savedStep.acquisitionKind,
+      acquisitionCost = savedStep.acquisitionCost or 0,
       recipeItem = savedStep.recipeItem,
       mandatory = savedStep.mandatory,
       skillGain = savedStep.skillGain ~= nil and savedStep.skillGain
         or math.max(0, (savedStep.toSkill or savedStep.fromSkill or 0) - (savedStep.fromSkill or 0))
     })
+    if savedStep.acquisitionItem then
+      plan.acquisitionByItem[savedStep.acquisitionItem] = {
+        kind = savedStep.acquisitionKind,
+        cost = savedStep.acquisitionCost or 0
+      }
+    end
   end
   for _, savedOpportunity in ipairs(saved.recipeOpportunities or {}) do
     local recipe = recipesBySpell[savedOpportunity.spellId]

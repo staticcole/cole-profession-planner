@@ -572,7 +572,8 @@ local RU = {
   ["Recipe on AH"] = "Рецепт на аукционе",
   ["Recipe on AH (%s)"] = "Рецепт на ауке (%s)",
   ["No AH price"] = "Нет на аукционе",
-  ["Cost per craft"] = "Стоимость 1 крафта"
+  ["Cost per craft"] = "Стоимость 1 крафта",
+  ["Recipe Cost"] = "Покупка рецепта"
 }
 
 local function detectClientLanguage()
