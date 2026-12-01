@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.47-tbc
+----------
+
+- Conducted a full audit of recipe acquisition sources across both WoW Forever and TBC Classic: removed false Trainer sources from 94 pattern, schematic, formula, plan, recipe, and jewelcrafting design recipes that were only moved to trainers in WotLK (including Wizardweave Robe & Turban, Thorium Widget & Grenade, Thorium Tube, Runecloth Robe/Cloak/Gloves/Boots, Superior Mana & Major Healing Potions, Mighty Rage Potion, Thorium & Imperial Plate plans, Wicked & Runic Leather patterns, Enchanting formulas, and TBC Alchemy/Jewelcrafting scrolls).
+- Restored accurate Classic/TBC vendors (with faction & coordinates, including Gearcutter Cogspinner & Sovik, Darnall, Qia, Xizzer Fizzbolt, Ulthir & Algernon, Soolie Berryfizz & Kor'geld, Evie Whirlbrew, Jase Farlane), mob drops (Dark Caster, Blackrock Slayer, etc.), world drops, and quests so the Planner and Leveling Guide never send you to a trainer for a scroll recipe.
+- Stopped assuming unverified Forever-only recipes without curated sources are taught by trainers, preventing special/raid recipes from appearing as free trainer steps.
+
 0.9.46-tbc
 ----------
 
