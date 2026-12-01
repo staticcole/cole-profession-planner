@@ -161,21 +161,44 @@ function SPP.Auctionator:IsAuctionHouseOpen()
   return (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (AuctionFrame and AuctionFrame:IsShown()) or false
 end
 
+local function findPlannedAcquisition(plan, itemId)
+  if not plan or not itemId then return nil end
+  if plan.acquisitionByItem and plan.acquisitionByItem[itemId] then
+    return plan.acquisitionByItem[itemId]
+  end
+  for _, step in ipairs(plan.steps or {}) do
+    if step.acquisitionItem == itemId then
+      return { kind = step.acquisitionKind, cost = step.acquisitionCost }
+    end
+  end
+  return nil
+end
+
 function SPP.Auctionator:GetShoppingRows(plan, auctionOnly)
   local rows, unresolved = {}, {}
   for itemId, quantity in pairs(plan and plan.shopping or {}) do
     if quantity > 0.001 then
       local name = SPP.Data:GetItemName(itemId)
-      local vendorPrice = SPP.Data:GetDiscountedVendorPrice(itemId)
+      local recipe = SPP.Data:GetRecipeByItem(itemId, plan and plan.profession)
+      local acq = recipe and findPlannedAcquisition(plan, itemId) or nil
+      local boughtFromAuction = acq and acq.kind == "auction"
+      local vendorPrice = nil
+      if not boughtFromAuction then
+        vendorPrice = SPP.Data:GetDiscountedVendorPrice(itemId)
+      end
+      if recipe and vendorPrice == 0 and not (acq and acq.kind == "vendor") then
+        vendorPrice = nil
+      end
       if auctionOnly and vendorPrice and not plan.recipeOpportunityScan then
-        -- Profession supplies have a fixed vendor price and never belong in an AH scan.
+        -- Profession supplies and vendor-bought recipes never belong in an AH scan.
       elseif name == "Item " .. tostring(itemId) then
         table.insert(unresolved, itemId)
       else
-        local recipe = SPP.Data:GetRecipeByItem(itemId, plan and plan.profession)
         table.insert(rows, {
           itemId = itemId, name = name, quantity = math.ceil(quantity),
-          vendor = vendorPrice ~= nil, vendorPrice = vendorPrice, recipe = recipe
+          vendor = vendorPrice ~= nil, vendorPrice = vendorPrice, recipe = recipe,
+          acquisitionKind = acq and acq.kind or nil,
+          plannedPrice = acq and acq.cost and acq.cost > 0 and acq.cost or nil
         })
       end
     end
