@@ -562,7 +562,17 @@ local RU = {
   ["No-travel route active; %d vendor alternatives available."] = "Режим без поездок; альтернатив у вендоров: %d.",
   ["No-travel route active; %d vendor alternative available."] = "Режим без поездок; доступна %d альтернатива у вендора.",
   ["Unconfirmed recipe options: %d."] = "Неподтверждённых рецептов: %d.",
-  ["Seasonal recipes excluded: %d."] = "Исключено сезонных рецептов: %d."
+  ["Seasonal recipes excluded: %d."] = "Исключено сезонных рецептов: %d.",
+  ["Recipe Source"] = "Источник рецепта",
+  ["Found at"] = "Где найден",
+  ["Auction House"] = "Аукцион",
+  ["Original source"] = "Исходный источник",
+  ["Recipe Vendor"] = "Цена рецепта (вендор)",
+  ["Recipe Vendor (-%d%%)"] = "Цена рецепта (вендор -%d%%)",
+  ["Recipe on AH"] = "Рецепт на аукционе",
+  ["Recipe on AH (%s)"] = "Рецепт на ауке (%s)",
+  ["No AH price"] = "Нет на аукционе",
+  ["Cost per craft"] = "Стоимость 1 крафта"
 }
 
 local function detectClientLanguage()
