@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.45-tbc
+----------
+
+- Item tooltips for vendor-sold materials (such as Coal, threads, vials, fluxes, and spices) now display both the discounted Vendor price and the current Auction House price, while leveling routes and craft costs continue to use exact vendor pricing.
+- Cleaned up the WoW Forever recipe source database: removed 66 non-Vanilla NPCs and zones (Silvermoon City, The Exodar, Azuremyst Isle, Bloodmyst Isle, Eversong Woods, Ghostlands, and Cataclysm trainers), restored pre-Cataclysm zone names (The Barrens, Stranglethorn Vale), replaced N/A locations with proper zones, and fixed mismatched zone labels for border mobs and NPCs.
+
 0.9.44-tbc
 ----------
 
