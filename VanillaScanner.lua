@@ -1057,9 +1057,18 @@ end
 function SPP.VanillaScanner:AppendRecipePricing(tooltip, recipe)
   if not tooltip or not recipe or not SPP.Price then return false end
   local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
+  local available = SPP.Client and SPP.Client.GetAvailableProfessions and SPP.Client:GetAvailableProfessions() or nil
+  local ranks = SPP.Client and SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or nil
+  local recipeProf = recipe[SPP.R.PROFESSION]
+  if available and not next(available) then available = nil end
+  if available and recipeProf then available[recipeProf] = true end
   local priceOpts = {
     maxExpansion = (SPP.UI and SPP.UI.expansion) or (client and client.expansion) or 2,
-    maxPhase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6
+    maxPhase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6,
+    availableProfessions = available,
+    professionRanks = ranks,
+    activeProfession = recipeProf,
+    activeSkill = math.max((ranks and recipeProf and ranks[recipeProf]) or 0, recipe[SPP.R.LEARN] or 1)
   }
   local craftCost = SPP.Price.GetRecipeCost and SPP.Price:GetRecipeCost(recipe, priceOpts) or nil
   local profit, profitDetails = SPP.Price.GetRecipeProfit and SPP.Price:GetRecipeProfit(recipe, priceOpts) or nil

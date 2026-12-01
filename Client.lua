@@ -157,16 +157,28 @@ function SPP.Client:RecordCharacterProfessions()
   return true
 end
 
-function SPP.Client:GetAvailableProfessions()
-  local available = {}
-  for key in pairs(self:GetProfessions()) do available[key] = true end
+function SPP.Client:GetAvailableProfessionRanks()
+  local ranks = {}
+  for key, details in pairs(self:GetProfessions()) do
+    local rank = tonumber(details and details.rank) or 0
+    if not ranks[key] or rank > ranks[key] then ranks[key] = rank end
+  end
   local _, realm, faction = characterIdentity()
   local realms = connectedRealms(realm)
   for _, character in pairs(ColeProfessionPlannerDB and ColeProfessionPlannerDB.characterProfessions or {}) do
     if realms[character.realm] and (not faction or not character.faction or character.faction == faction) then
-      for key in pairs(character.professions or {}) do available[key] = true end
+      for key, profInfo in pairs(character.professions or {}) do
+        local rank = type(profInfo) == "table" and (tonumber(profInfo.rank) or 0) or 0
+        if not ranks[key] or rank > ranks[key] then ranks[key] = rank end
+      end
     end
   end
+  return ranks
+end
+
+function SPP.Client:GetAvailableProfessions()
+  local available = {}
+  for key in pairs(self:GetAvailableProfessionRanks()) do available[key] = true end
   return available
 end
 

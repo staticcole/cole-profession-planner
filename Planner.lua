@@ -497,6 +497,9 @@ end
 function SPP.Planner:BuildRefreshShopping(profession, startSkill, targetSkill, options)
   options = options or {}
   options.refreshQuantityCap = options.refreshQuantityCap or REFRESH_QUANTITY_CAP
+  local savedActiveProf, savedActiveSkill = options.activeProfession, options.activeSkill
+  options.activeProfession = profession
+  options.activeSkill = targetSkill
   local shopping = {}
   local recipes = SPP.Data.professions[profession] or {}
   local completedMandatoryRank = getCompletedMandatoryRank(recipes, {}, options.inventory or {})
@@ -537,6 +540,8 @@ function SPP.Planner:BuildRefreshShopping(profession, startSkill, targetSkill, o
       end
     end
   end
+  options.activeProfession = savedActiveProf
+  options.activeSkill = savedActiveSkill
   return shopping
 end
 
@@ -600,6 +605,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
 
   SPP.Price:ClearCache()
   local refreshShopping = self:BuildRefreshShopping(profession, startSkill, targetSkill, options)
+  options.activeProfession = profession
+  options.activeSkill = startSkill
   local steps, grossTotal, vendorRecoveryTotal, shopping = {}, 0, 0, {}
   local acquisitionByItem = {}
   local skippedMissingItems = {}
@@ -629,6 +636,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   local skill = startSkill
   local completedMandatorySpells = {}
   while skill < targetSkill do
+    options.activeSkill = skill
     local mandatoryRecipe, nextMandatorySkill = getMandatoryProgression(
       recipes, skill, targetSkill, craftedStock, inventoryStock, options
     )

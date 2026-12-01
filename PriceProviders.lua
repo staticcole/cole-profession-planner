@@ -176,18 +176,24 @@ function SPP.Price:GetRecipeProfit(recipe, options)
 end
 
 local function professionOptionKey(options)
-  if options.professionKey then return options.professionKey end
+  if options.professionKey and not options.activeSkill then return options.professionKey end
   if not options.availableProfessions then
-    options.professionKey = "all"
     return "all"
   end
   local names = {}
+  local ranks = options.professionRanks
   for profession, available in pairs(options.availableProfessions) do
-    if available then table.insert(names, profession) end
+    if available then
+      local rank = ranks and ranks[profession]
+      if options.activeProfession == profession and type(options.activeSkill) == "number" then
+        rank = math.max(options.activeSkill, rank or 0)
+      end
+      table.insert(names, rank ~= nil and (profession .. ":" .. tostring(rank)) or profession)
+    end
   end
   table.sort(names)
   local key = table.concat(names, ",")
-  options.professionKey = key
+  if not options.activeSkill then options.professionKey = key end
   return key
 end
 
@@ -197,8 +203,40 @@ local function priceChoiceKey(itemId, options)
 end
 
 function SPP.Price:CanCraftRecipe(recipe, options)
+  if not recipe then return false end
+  if SPP.Data and SPP.Data.IsCooldownRecipe and SPP.Data:IsCooldownRecipe(recipe) then
+    return false
+  end
   if not options or not options.availableProfessions then return true end
-  return options.availableProfessions[recipe[SPP.R.PROFESSION]] == true
+  local prof = recipe[SPP.R.PROFESSION]
+  if options.availableProfessions[prof] ~= true then return false end
+
+  local learn = recipe[SPP.R.LEARN] or 1
+  local ranks = options.professionRanks
+  local rankCap
+  if options.activeProfession == prof and type(options.activeSkill) == "number" then
+    rankCap = math.max(options.activeSkill, (ranks and ranks[prof]) or 0)
+  elseif ranks and ranks[prof] ~= nil then
+    rankCap = ranks[prof]
+  end
+  if rankCap ~= nil and learn > rankCap then
+    return false
+  end
+
+  -- For non-active helper professions (e.g. Mining when leveling Engineering), do not decompose via
+  -- quest/raid/drop recipes (such as Smelt Dark Iron or Smelt Elementium) unless actually known.
+  if ranks and options.activeProfession and prof ~= options.activeProfession
+    and SPP.Data and SPP.Data.IsCommonRecipe
+    and not SPP.Data:IsCommonRecipe(recipe, options.maxExpansion or 2, options.maxPhase or 9) then
+    local spellId = recipe[SPP.R.SPELL]
+    local known = (options.knownRecipes and options.knownRecipes[spellId])
+      or (IsSpellKnown and IsSpellKnown(spellId))
+      or (IsPlayerSpell and IsPlayerSpell(spellId))
+      or (SPP.Client and SPP.Client.GetCharactersKnowingRecipe and #SPP.Client:GetCharactersKnowingRecipe(spellId) > 0)
+    if not known then return false end
+  end
+
+  return true
 end
 
 function SPP.Price:GetEffectivePrice(itemId, options, visiting)
