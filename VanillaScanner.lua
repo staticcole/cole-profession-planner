@@ -1074,6 +1074,23 @@ function SPP.VanillaScanner:AppendRecipePricing(tooltip, recipe)
       1, 0.82, 0, r, g, b
     )
   end
+  if SPP.Disenchant and SPP.Disenchant.EvaluateRecipe then
+    local de = SPP.Disenchant:EvaluateRecipe(recipe, priceOpts)
+    if de and de.deGross then
+      tooltip:AddDoubleLine(T("Disenchant Value"), formatTooltipCoins(de.deGross), 0.72, 0.52, 1, 1, 1, 1)
+      if de.deProfit then
+        local sign = de.deProfit >= 0 and "+" or "-"
+        local marginText = de.deMargin
+          and string.format(" (%s%.0f%%)", de.deProfit >= 0 and "+" or "", de.deMargin * 100) or ""
+        local r, g, b = de.deProfit >= 0 and 0.1 or 1, de.deProfit >= 0 and 1 or 0.25, de.deProfit >= 0 and 0.1 or 0.25
+        tooltip:AddDoubleLine(
+          T("DE Profit"),
+          sign .. formatTooltipCoins(math.abs(de.deProfit)) .. marginText,
+          0.72, 0.52, 1, r, g, b
+        )
+      end
+    end
+  end
   return true
 end
 
@@ -1084,7 +1101,7 @@ function SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId)
   return self:AppendRecipePricing(tooltip, recipe)
 end
 
-function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId)
+function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
   local isStdVendor = SPP.Data and SPP.Data.IsStandardVendorReagent and SPP.Data:IsStandardVendorReagent(itemId)
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
@@ -1094,7 +1111,8 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId)
     price, record = self:GetStoredPrice(itemId)
   end
   local recipe = SPP.Data and SPP.Data.GetRecipeByItem and SPP.Data:GetRecipeByItem(itemId) or nil
-  if not isStdVendor and not price and not (vendorBase and vendorBase > 0) and not sellPrice and not recipe then
+  local deMeta = SPP.Disenchant and SPP.Disenchant.GetItemMeta and SPP.Disenchant:GetItemMeta(itemLink or itemId) or nil
+  if not isStdVendor and not price and not (vendorBase and vendorBase > 0) and not sellPrice and not recipe and not deMeta then
     return
   end
 
@@ -1122,6 +1140,10 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId)
     tooltip:AddDoubleLine(T("Vendor Sell"), formatTooltipCoins(sellPrice), 1, 0.82, 0, 1, 1, 1)
   end
 
+  if deMeta and SPP.Disenchant and SPP.Disenchant.AppendTooltip then
+    SPP.Disenchant:AppendTooltip(tooltip, itemLink or itemId)
+  end
+
   if recipe then
     self:AppendRecipePricing(tooltip, recipe)
   end
@@ -1133,7 +1155,15 @@ function SPP.VanillaScanner:InstallTooltipHooks()
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item, function(tooltip, data)
       local itemId = data and data.id
-      if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId) end
+      local itemLink = data and data.hyperlink
+      if not itemLink and tooltip and tooltip.GetItem then
+        local _, link = tooltip:GetItem()
+        itemLink = link
+      end
+      if not itemId and itemLink then
+        itemId = tonumber(itemLink:match("item:(%d+)"))
+      end
+      if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink) end
     end)
     if Enum.TooltipDataType.Spell then
       pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Spell, function(tooltip, data)
@@ -1147,7 +1177,7 @@ function SPP.VanillaScanner:InstallTooltipHooks()
       pcall(tip.HookScript, tip, "OnTooltipSetItem", function(tooltip)
         local _, link = tooltip.GetItem and tooltip:GetItem() or nil
         local itemId = link and tonumber(link:match("item:(%d+)")) or nil
-        if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId) end
+        if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, link) end
       end)
       pcall(tip.HookScript, tip, "OnTooltipSetSpell", function(tooltip)
         local _, spellId = tooltip.GetSpell and tooltip:GetSpell() or nil
@@ -1156,5 +1186,7 @@ function SPP.VanillaScanner:InstallTooltipHooks()
     end
     hookClassicTooltip(GameTooltip)
     hookClassicTooltip(ItemRefTooltip)
+    hookClassicTooltip(ShoppingTooltip1)
+    hookClassicTooltip(ShoppingTooltip2)
   end
 end

@@ -15,7 +15,8 @@ FEATURES
 - Live craft-page overlay with an Orange/Yellow/Green skill-up scale, skill-up
   probability %, Craft Cost, Auction Value, and Net Profit (after 5% AH cut).
 - Standard Blizzard coin tooltips showing Auction price, Vendor Sell value,
-  and recipe Craft Cost / Auction Value / Craft Profit on recipe scrolls & spells.
+  expected Disenchant value with reagent drop probabilities (% and qty range),
+  and recipe Craft Cost / Auction Value / Craft Profit / DE Profit on scrolls.
 - Exact vendor pricing for standard profession supplies (threads, dyes, vials,
   fluxes, spices, rods, woods) with automatic reputation & PvP discount support
   and discount tier variants (0% / -10% / -20%).

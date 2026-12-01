@@ -2,6 +2,13 @@ SPP = SPP or {}
 SPP.Locale = SPP.Locale or {}
 
 local RU = {
+  -- Disenchant tooltips & craft overlay
+  ["Disenchant"] = "Распыление",
+  ["Disenchant Value"] = "Цена распыления",
+  ["DE Profit"] = "Профит (распыл)",
+  ["DE: |cffc896ff%s|r  |  Profit: %s%s%s|r"] = "Распыл: |cffc896ff%s|r  |  Профит: %s%s%s|r",
+  ["DE: |cffc896ff%s|r  (hover for drop chances)"] = "Распыл: |cffc896ff%s|r  (наведите для шансов)",
+
   -- General / common
   ["Cole Profession Planner"] = "Cole Profession Planner",
   ["Planner"] = "Планировщик",

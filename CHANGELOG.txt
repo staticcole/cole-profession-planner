@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.44-tbc
+----------
+
+- Added expected Disenchant value and reagent drop probabilities directly to item tooltips for all disenchantable Uncommon, Rare, and Epic weapons and armor — showing each possible dust, essence, shard, or crystal with its drop chance, quantity range, and expected gold contribution (using accurate Classic/Forever and TBC brackets).
+- Added Disenchant Value and DE Profit to recipe tooltips, Recipe Library rows, and the profession craft-page overlay for recipes that craft disenchantable gear.
+- Fully localized in English and Russian.
+
 0.9.43-tbc
 ----------
 

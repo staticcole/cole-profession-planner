@@ -116,6 +116,10 @@ function SPP.RecipeOverlay:ComputeCostSummary(recipe, selected)
   if recipe and craftCost then
     profit, profitDetails = SPP.Price:GetRecipeProfit(recipe, priceOptions)
   end
+  local deSummary
+  if recipe and SPP.Disenchant and SPP.Disenchant.EvaluateRecipe then
+    deSummary = SPP.Disenchant:EvaluateRecipe(recipe, priceOptions)
+  end
 
   return {
     recipe = recipe,
@@ -125,7 +129,8 @@ function SPP.RecipeOverlay:ComputeCostSummary(recipe, selected)
     missingCount = missingCount,
     lines = lines,
     profit = profit,
-    profitDetails = profitDetails
+    profitDetails = profitDetails,
+    deSummary = deSummary
   }
 end
 
@@ -236,6 +241,18 @@ local function showCostTooltip(region, costSummary, recipeName)
     local marginText = details.margin and string.format(" (%s%.0f%%)", costSummary.profit >= 0 and "+" or "", details.margin * 100) or ""
     local r, g, b = costSummary.profit >= 0 and 0.1 or 1, costSummary.profit >= 0 and 1 or 0.25, costSummary.profit >= 0 and 0.1 or 0.25
     GameTooltip:AddDoubleLine(T("Craft Profit"), formatSignedMoney(costSummary.profit) .. marginText, 1, 0.82, 0, r, g, b)
+  end
+  local de = costSummary.deSummary
+  if de and de.eval then
+    GameTooltip:AddLine(" ")
+    if SPP.Disenchant and SPP.Disenchant.AppendTooltip then
+      SPP.Disenchant:AppendTooltip(GameTooltip, de.outputItem)
+    end
+    if de.deProfit then
+      local marginText = de.deMargin and string.format(" (%s%.0f%%)", de.deProfit >= 0 and "+" or "", de.deMargin * 100) or ""
+      local r, g, b = de.deProfit >= 0 and 0.1 or 1, de.deProfit >= 0 and 1 or 0.25, de.deProfit >= 0 and 0.1 or 0.25
+      GameTooltip:AddDoubleLine(T("DE Profit"), formatSignedMoney(de.deProfit) .. marginText, 0.72, 0.52, 1, r, g, b)
+    end
   end
   GameTooltip:Show()
 end
@@ -524,11 +541,20 @@ function SPP.RecipeOverlay:Update(parent, mode)
   end
 
   local details = costSummary.profitDetails
-  if costSummary.profit and details then
+  local de = costSummary.deSummary
+  local useDeLine = de and de.deGross and de.deProfit and (not costSummary.profit or de.deProfit > costSummary.profit)
+  if useDeLine then
+    local color = de.deProfit >= 0 and "|cff19ff19" or "|cffff4040"
+    local margin = de.deMargin and string.format(" (%s%.0f%%)", de.deProfit >= 0 and "+" or "", de.deMargin * 100) or ""
+    panel.profitText:SetText(T("DE: |cffc896ff%s|r  |  Profit: %s%s%s|r",
+      formatCoins(de.deGross), color, formatSignedMoney(de.deProfit), margin))
+  elseif costSummary.profit and details then
     local color = costSummary.profit >= 0 and "|cff19ff19" or "|cffff4040"
     local margin = details.margin and string.format(" (%s%.0f%%)", costSummary.profit >= 0 and "+" or "", details.margin * 100) or ""
     panel.profitText:SetText(T("AH: |cffffffff%s|r  |  Profit: %s%s%s|r",
       formatCoins(details.grossRevenue), color, formatSignedMoney(costSummary.profit), margin))
+  elseif de and de.deGross then
+    panel.profitText:SetText(T("DE: |cffc896ff%s|r  (hover for drop chances)", formatCoins(de.deGross)))
   elseif recipe and recipe[SPP.R.OUTPUT] then
     panel.profitText:SetText(T("AH output price not cached (hover for reagent costs)"))
   else

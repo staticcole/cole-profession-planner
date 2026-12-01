@@ -632,6 +632,17 @@ function SPP.UI:CreateRecipeRow(parent, index)
       local r, g, b = profit >= 0 and 0.1 or 1, profit >= 0 and 1 or 0.25, profit >= 0 and 0.1 or 0.25
       GameTooltip:AddDoubleLine(T("Craft Profit"), formatSignedCoins(profit) .. marginText, 1, 0.82, 0, r, g, b)
     end
+    if SPP.Disenchant and SPP.Disenchant.EvaluateRecipe then
+      local de = SPP.Disenchant:EvaluateRecipe(recipe, priceOptions)
+      if de and de.deGross then
+        GameTooltip:AddDoubleLine(T("Disenchant Value"), formatTooltipCoins(de.deGross), 0.72, 0.52, 1, 1, 1, 1)
+        if de.deProfit then
+          local marginText = de.deMargin and string.format(" (%s%.0f%%)", de.deProfit >= 0 and "+" or "", de.deMargin * 100) or ""
+          local r, g, b = de.deProfit >= 0 and 0.1 or 1, de.deProfit >= 0 and 1 or 0.25, de.deProfit >= 0 and 0.1 or 0.25
+          GameTooltip:AddDoubleLine(T("DE Profit"), formatSignedCoins(de.deProfit) .. marginText, 0.72, 0.52, 1, r, g, b)
+        end
+      end
+    end
     local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
       and SPP.Client:GetCharactersKnowingRecipe(recipe[SPP.R.SPELL]) or {}
     if #crafters > 0 then
@@ -1400,9 +1411,9 @@ function SPP.UI:Create()
   close:SetPoint("TOPRIGHT", -6, -6)
 
   -- Navigation tabs + active tab gold indicator + AH actions bar
-  self.planTab = button(frame, T("Planner"), 116, 24)
+  self.planTab = button(frame, T("Planner"), 112, 24)
   self.planTab:SetPoint("TOPLEFT", 18, -56)
-  self.browserTab = button(frame, T("Recipe Library"), 128, 24)
+  self.browserTab = button(frame, T("Recipe Library"), 126, 24)
   self.browserTab:SetPoint("LEFT", self.planTab, "RIGHT", 6, 0)
   self.planTab:SetScript("OnClick", function() SPP.UI:SetMode("planner") end)
   self.browserTab:SetScript("OnClick", function() SPP.UI:SetMode("browser") end)
