@@ -1,6 +1,15 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.48-tbc
+----------
+
+- Upgraded leveling route planning logic for both WoW Forever and TBC Classic:
+  - Excluded long-cooldown recipes (Mooncloth, Primal Mooncloth, Spellcloth, Shadowcloth, Transmutes, Void Sphere, Snowmaster 9000, Brilliant Glass, and any 1h+ cooldown craft) from leveling routes so routes never tell you to wait weeks on cooldowns.
+  - Added profession specialization gating so Goblin/Gnomish Engineering, Armorsmith/Weaponsmith Blacksmithing, and Dragonscale/Elemental/Tribal Leatherworking recipes are only recommended if your character knows that specialization.
+  - Excluded dungeon and raid vendors (Dire Maul, Blackrock Depths, Gnomeregan, Karazhan, Black Temple, Hyjal) from automatic vendor-trip steps, and applied your active vendor reputation/rank discount to regular vendor recipe scroll prices.
+  - Added intermediate-craft lookahead (crediting bolts, blasting powders, grinding stones, hides, and tubes reused in later steps) and post-pass pruning of any purchased recipe scroll that fails to lower the full route's total cost.
+
 0.9.47-tbc
 ----------
 

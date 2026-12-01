@@ -203,6 +203,92 @@ function SPP.Data:GetSourceKind(source)
   return T(SOURCE_TYPES[sourceType] or "Unknown")
 end
 
+local COOLDOWN_SPELLS = {
+  -- Tailoring (4-day cooldown cloths)
+  [18560] = true, -- Mooncloth
+  [26751] = true, -- Primal Mooncloth
+  [31373] = true, -- Spellcloth
+  [36686] = true, -- Shadowcloth
+  -- Alchemy (20h-48h Transmutes)
+  [11479] = true, [11480] = true, [17187] = true, [17559] = true, [17560] = true,
+  [17561] = true, [17562] = true, [17563] = true, [17564] = true, [17565] = true,
+  [17566] = true, [25146] = true, [28566] = true, [28567] = true, [28568] = true,
+  [28569] = true, [28580] = true, [28581] = true, [28582] = true, [28583] = true,
+  [28584] = true, [28585] = true, [29688] = true, [32765] = true, [32766] = true,
+  [1317279] = true, -- Transmute: Legionite (WoW Forever)
+  -- Enchanting / Engineering / Jewelcrafting long cooldowns
+  [28028] = true, -- Void Sphere (48h)
+  [21940] = true, -- Snowmaster 9000 (24h)
+  [47280] = true  -- Brilliant Glass (20h)
+}
+
+local SPEC_TRAINER_SPELL = {
+  -- Engineering: Goblin (20222) vs Gnomish (20219)
+  [8126] = 20222, [8738] = 20222, [14742] = 20222,
+  [7406] = 20219, [7944] = 20219, [14743] = 20219,
+  -- Blacksmithing: Armorsmith (9788) vs Weaponsmith (9787)
+  [5164] = 9788, [7230] = 9788, [11177] = 9788, [20125] = 9788,
+  [7231] = 9787, [7232] = 9787, [11146] = 9787, [11178] = 9787, [20124] = 9787,
+  -- Leatherworking: Dragonscale (10656), Elemental (10658), Tribal (10660)
+  [7866] = 10656, [7867] = 10656,
+  [7868] = 10658, [7869] = 10658,
+  [7870] = 10660, [7871] = 10660
+}
+
+local DUNGEON_VENDOR_NPCS = {
+  [2683] = true,  -- Namdo Bizzfizzle (Gnomeregan)
+  [9499] = true,  -- Plugger Spazzring (Blackrock Depths)
+  [12944] = true, -- Lokhtos Darkbargainer (Blackrock Depths)
+  [14371] = true, -- Shen'dralar Provisioner (Dire Maul)
+  [16388] = true, -- Koren (Karazhan)
+  [17518] = true, -- Ythyar (Karazhan)
+  [23159] = true, -- Okuno (Black Temple)
+  [23437] = true  -- Indormi (Hyjal Summit)
+}
+
+function SPP.Data:IsCooldownRecipe(recipe)
+  if not recipe then return false end
+  local spellId = recipe[SPP.R.SPELL]
+  if COOLDOWN_SPELLS[spellId] then return true end
+  local name = recipe[SPP.R.NAME]
+  if type(name) == "string" and name:find("^Transmute:") then return true end
+  if GetSpellBaseCooldown then
+    local ok, baseMs = pcall(GetSpellBaseCooldown, spellId)
+    if ok and type(baseMs) == "number" and baseMs >= 3600000 then return true end
+  end
+  return false
+end
+
+function SPP.Data:GetRecipeSpecialization(recipe, maxExpansion, maxPhase)
+  if not recipe then return nil end
+  local requiredSpec, sawTrainer = nil, false
+  for _, source in ipairs(self:GetAvailableSources(recipe, maxExpansion, maxPhase)) do
+    local sourceType = source[SPP.S.TYPE]
+    if sourceType == 0 then return nil end
+    if sourceType == 1 then
+      sawTrainer = true
+      local specSpell = SPEC_TRAINER_SPELL[source[SPP.S.NPC_ID]]
+      if not specSpell then return nil end
+      if requiredSpec and requiredSpec ~= specSpell then return nil end
+      requiredSpec = specSpell
+    end
+  end
+  return sawTrainer and requiredSpec or nil
+end
+
+function SPP.Data:IsDungeonVendorOnly(recipe, maxExpansion, maxPhase)
+  local sawVendor = false
+  for _, source in ipairs(self:GetAvailableSources(recipe, maxExpansion, maxPhase)) do
+    if source[SPP.S.TYPE] == 2 then
+      sawVendor = true
+      if not DUNGEON_VENDOR_NPCS[source[SPP.S.NPC_ID]] then
+        return false
+      end
+    end
+  end
+  return sawVendor
+end
+
 function SPP.Data:IsCommonRecipe(recipe, maxExpansion, maxPhase)
   for _, source in ipairs(self:GetAvailableSources(recipe, maxExpansion, maxPhase)) do
     local sourceType = source[SPP.S.TYPE]
