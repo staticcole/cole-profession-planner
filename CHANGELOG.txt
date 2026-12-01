@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.52-tbc
+----------
+
+- Fixed Mining leveling routes failing with "No usable recipe at skill 140" across skill brackets where smelting does not grant skill-ups.
+- Mining routes now automatically insert clear "Mine ore veins" gathering steps to bridge non-smeltable gaps (e.g. 140-145, 185-205) and continue planning all remaining smelting steps up to 300/375 in both the Planner and the docked Leveling Guide.
+
 0.9.51-tbc
 ----------
 

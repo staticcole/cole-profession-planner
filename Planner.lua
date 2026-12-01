@@ -479,6 +479,38 @@ local function amortizeAcquisitionCost(recipe, skill, targetSkill, acquisitionCo
   return acquisitionCost / math.max(1, fallbackCovered or 1)
 end
 
+local function createMiningGatherStep(fromSkill, toSkill)
+  local synthRecipe = {
+    [SPP.R.SPELL] = 0,
+    [SPP.R.NAME] = "Mine ore veins",
+    [SPP.R.EXPANSION] = 1,
+    [SPP.R.PHASE] = 1,
+    [SPP.R.PHASE_EXACT] = 1,
+    [SPP.R.LEARN] = fromSkill,
+    [SPP.R.ORANGE] = fromSkill,
+    [SPP.R.YELLOW] = toSkill,
+    [SPP.R.GREEN] = toSkill,
+    [SPP.R.GRAY] = toSkill,
+    [SPP.R.SOURCE] = {},
+    [SPP.R.REAGENTS] = {},
+    [SPP.R.PROFESSION] = "mining"
+  }
+  return {
+    recipe = synthRecipe,
+    fromSkill = fromSkill,
+    toSkill = toSkill,
+    expectedCrafts = 0,
+    unitCost = 0,
+    cost = 0,
+    grossCost = 0,
+    vendorRecovery = 0,
+    materials = {},
+    craftSeconds = 0,
+    craftTimeEstimated = false,
+    gathering = true
+  }
+end
+
 local function getNextRecipeUnlock(recipes, skill, targetSkill, options, acquiredRecipes)
   local nextSkill
   for _, recipe in ipairs(recipes) do
@@ -779,17 +811,45 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       end
     end
     if not best then
-      local missing = {}
-      for itemId in pairs(missingItems) do table.insert(missing, SPP.Data:GetItemName(itemId)) end
-      table.sort(missing)
-      local priceScan = buildPriceScan(
-        profession, startSkill, targetSkill, options, refreshShopping, missingItems
-      )
-      local message = #missing > 0 and T("Missing prices at skill %d: %s", skill, table.concat(missing, ", "))
-        or T("No usable recipe at skill %d", skill)
-      return nil, message, priceScan
-    end
-
+      if profession == "mining" and not next(missingItems) then
+        local nextSmeltSkill
+        for _, recipe in ipairs(recipes) do
+          if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], options.maxExpansion or 2, options.maxPhase or 9)
+            and not isProgressionRecipe(recipe)
+            and recipe[SPP.R.LEARN] > skill
+            and recipe[SPP.R.LEARN] < targetSkill
+            and (recipe[SPP.R.GRAY] or 0) > recipe[SPP.R.LEARN] then
+            local allowed = getRecipeAccess(recipe, options, acquiredRecipes)
+            if allowed and (not nextSmeltSkill or recipe[SPP.R.LEARN] < nextSmeltSkill) then
+              nextSmeltSkill = recipe[SPP.R.LEARN]
+            end
+          end
+        end
+        local gatherEnd = nextSmeltSkill and math.min(targetSkill, nextSmeltSkill) or targetSkill
+        local previous = steps[#steps]
+        if previous and previous.gathering then
+          previous.toSkill = gatherEnd
+          previous.recipe[SPP.R.YELLOW] = gatherEnd
+          previous.recipe[SPP.R.GREEN] = gatherEnd
+          previous.recipe[SPP.R.GRAY] = gatherEnd
+        else
+          table.insert(steps, createMiningGatherStep(skill, gatherEnd))
+        end
+        previousRecipe = nil
+        previousUsedInventory = false
+        skill = gatherEnd
+      else
+        local missing = {}
+        for itemId in pairs(missingItems) do table.insert(missing, SPP.Data:GetItemName(itemId)) end
+        table.sort(missing)
+        local priceScan = buildPriceScan(
+          profession, startSkill, targetSkill, options, refreshShopping, missingItems
+        )
+        local message = #missing > 0 and T("Missing prices at skill %d: %s", skill, table.concat(missing, ", "))
+          or T("No usable recipe at skill %d", skill)
+        return nil, message, priceScan
+      end
+    else
     if previousRecipe and best.recipe ~= previousRecipe then
       for _, candidate in ipairs(candidates or {}) do
         if candidate.recipe == previousRecipe then
@@ -898,6 +958,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     previousRecipe = best.recipe
     previousUsedInventory = best.usedInventory == true
     skill = blockEnd
+    end
     end
   end
   local netRecovery = math.max(0, vendorRecoveryTotal)
@@ -1052,6 +1113,7 @@ function SPP.Planner:SerializePlan(plan)
       acquisitionCost = step.acquisitionCost,
       recipeItem = step.recipeItem,
       mandatory = step.mandatory,
+      gathering = step.gathering == true or nil,
       skillGain = step.skillGain
     })
   end
@@ -1112,6 +1174,9 @@ function SPP.Planner:RestorePlan(saved)
     restored = true
   }
   for _, savedStep in ipairs(saved.steps or {}) do
+    if savedStep.gathering then
+      table.insert(plan.steps, createMiningGatherStep(savedStep.fromSkill, savedStep.toSkill))
+    else
     local recipe = recipesBySpell[savedStep.spellId]
     if not recipe then return nil end
     table.insert(plan.steps, {
@@ -1138,6 +1203,7 @@ function SPP.Planner:RestorePlan(saved)
         kind = savedStep.acquisitionKind,
         cost = savedStep.acquisitionCost or 0
       }
+    end
     end
   end
   for _, savedOpportunity in ipairs(saved.recipeOpportunities or {}) do

@@ -415,6 +415,27 @@ function SPP.Companion:Update()
   local recipe = step.recipe
   frame.activeRecipe = recipe
   frame.activeStep = step
+  if step.gathering then
+    frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
+    frame.icon:SetTexture("Interface\\Icons\\Trade_Mining")
+    frame.recipeName:SetText(T("Mine ore veins"))
+    frame.stepMeta:SetText(string.format("%d->%d", math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0))
+    frame.actionNote:SetTextColor(0.55, 0.85, 1)
+    frame.actionNote:SetText(T("Gather ore veins in the world (no smelting)"))
+    for _, row in ipairs(frame.reagentRows) do row:Hide() end
+    if nextStep and nextStep.recipe then
+      frame.nextStep:SetText(T("Next (%d-%d): %s",
+        nextStep.fromSkill or 0, nextStep.toSkill or 0,
+        nextStep.gathering and T("Mine ore veins") or SPP.Data:GetRecipeName(nextStep.recipe)))
+    else
+      frame.nextStep:SetText(T("Final step of the planned route."))
+    end
+    frame.selectMode = "select"
+    frame.selectButton:SetText(T("Select recipe"))
+    frame.selectButton:SetEnabled(false)
+    frame:Show()
+    return true
+  end
   local remainingCrafts = self:EstimateRemainingCrafts(step, rank)
   frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
   local texture = SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]])
@@ -473,7 +494,8 @@ function SPP.Companion:Update()
 
   if nextStep and nextStep.recipe then
     frame.nextStep:SetText(T("Next (%d-%d): %s",
-      nextStep.fromSkill or 0, nextStep.toSkill or 0, SPP.Data:GetRecipeName(nextStep.recipe)))
+      nextStep.fromSkill or 0, nextStep.toSkill or 0,
+      nextStep.gathering and T("Mine ore veins") or SPP.Data:GetRecipeName(nextStep.recipe)))
   else
     frame.nextStep:SetText(T("Final step of the planned route."))
   end
