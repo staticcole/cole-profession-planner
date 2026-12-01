@@ -5,8 +5,9 @@ local function T(key, ...)
 end
 
 local BLOCK_SKILL_POINTS = 5
-local SWITCH_SAVINGS_THRESHOLD = 0.12
+local ECONOMY_SWITCH_THRESHOLD = 0.015
 local FAST_SWITCH_THRESHOLD = 0.05
+local RETURN_RECIPE_BIAS = 1.05
 local REFRESH_QUANTITY_CAP = 500
 local VENDOR_STOCK_TTL_SECONDS = 10 * 60
 
@@ -32,16 +33,33 @@ local function getRecipeCraftTime(recipe)
   return 3, true
 end
 
+local function getRecipeVendorRecovery(recipe, expectedCrafts, options)
+  if not options or not options.subtractVendorSell or not recipe then return 0 end
+  local outputItem = recipe[SPP.R.OUTPUT]
+  if not outputItem then return 0 end
+  local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(outputItem) or 0
+  if not sellPrice or sellPrice <= 0 then return 0 end
+  return expectedCrafts * (recipe[SPP.R.OUTPUT_QTY] or 1) * sellPrice
+end
+
 local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
   local reagents = recipe[SPP.R.REAGENTS]
-  local total, usedInventory = 0, false
+  local total, usedInventory, vendorClawback = 0, false, 0
+  local trackVendor = options and options.subtractVendorSell == true
   for index = 1, #reagents, 2 do
     local itemId = reagents[index]
     local required = reagents[index + 1] * expectedCrafts
     local remaining = SPP.Inventory:Consume(itemId, required, craftedTrial)
+    local consumedCrafted = required - remaining
+    if trackVendor and consumedCrafted > 0 then
+      local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId) or 0
+      if sellPrice and sellPrice > 0 then
+        vendorClawback = vendorClawback + consumedCrafted * sellPrice
+      end
+    end
     local afterInventory = SPP.Inventory:Consume(itemId, remaining, inventoryTrial)
     if afterInventory < remaining then usedInventory = true end
     remaining = afterInventory
@@ -52,7 +70,11 @@ local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, invento
       SPP.Price:AddShoppingMaterials(itemId, remaining, options, shopping)
     end
   end
-  return total, nil, craftedTrial, inventoryTrial, shopping, usedInventory
+  local vendorRecovery = getRecipeVendorRecovery(recipe, expectedCrafts, options)
+  local netVendorDelta = vendorRecovery - vendorClawback
+  -- Clamp per-craft net cost at 0 for scoring so a vendor-profitable green recipe cannot exploit 1/chance.
+  local scoredCost = trackVendor and math.max(0, total - netVendorDelta) or total
+  return total, nil, craftedTrial, inventoryTrial, shopping, usedInventory, netVendorDelta, scoredCost
 end
 
 local function addRecipeOutput(recipe, expectedCrafts, stock)
@@ -68,21 +90,23 @@ local function mergeShopping(target, source)
   end
 end
 
-local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inventoryStock, options)
+local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inventoryStock, options, blockLimit)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
-  local total, expectedCrafts, covered, usedInventory = 0, 0, 0, false
-  local lastSkill = math.min(targetSkill - 1, skill + BLOCK_SKILL_POINTS - 1)
+  local totalGross, totalScored, totalVendorDelta, expectedCrafts, covered, usedInventory = 0, 0, 0, 0, 0, false
+  local limit = blockLimit or BLOCK_SKILL_POINTS
+  local lastSkill = math.min(targetSkill - 1, skill + limit - 1)
   for futureSkill = skill, lastSkill do
     local chance = SPP.Data:GetSkillupChance(recipe, futureSkill)
     if chance <= 0 then break end
     local crafts = 1 / chance
-    local expectedCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory = recipeCostWithStock(
-      recipe, crafts, craftedTrial, inventoryTrial, options
-    )
-    if not expectedCost then return nil, missingItem end
-    total = total + expectedCost
+    local grossCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta, scoredCost =
+      recipeCostWithStock(recipe, crafts, craftedTrial, inventoryTrial, options)
+    if not grossCost then return nil, missingItem end
+    totalGross = totalGross + grossCost
+    totalScored = totalScored + (scoredCost or grossCost)
+    totalVendorDelta = totalVendorDelta + (vendorDelta or 0)
     expectedCrafts = expectedCrafts + crafts
     covered = covered + 1
     craftedTrial = nextCrafted
@@ -93,12 +117,14 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
   end
   if covered == 0 then return nil end
   local desired = lastSkill - skill + 1
-  local shortRoutePenalty = 1 + ((desired - covered) * 0.02)
+  local shortRoutePenalty = limit > 1 and (1 + ((desired - covered) * 0.02)) or 1
   return {
-    reagentCost = total,
+    reagentCost = totalGross,
+    scoredCost = totalScored,
+    vendorDelta = totalVendorDelta,
     expectedCrafts = expectedCrafts,
     covered = covered,
-    score = (total / covered) * shortRoutePenalty,
+    score = (totalScored / covered) * shortRoutePenalty,
     craftedStock = craftedTrial,
     inventoryStock = inventoryTrial,
     shopping = shopping,
@@ -111,18 +137,28 @@ local function isBetterCandidate(candidate, current, routeMode)
   if routeMode == "fast" and math.abs(candidate.fastScore - current.fastScore) > 0.001 then
     return candidate.fastScore < current.fastScore
   end
-  return candidate.score < current.score
+  local cScore = candidate.effectiveScore or candidate.score
+  local curScore = current.effectiveScore or current.score
+  if math.abs(cScore - curScore) > 0.0001 then
+    return cScore < curScore
+  end
+  return candidate.fastScore < current.fastScore
 end
 
 local function shouldSwitchRecipe(previous, best, routeMode)
   if routeMode == "fast" then
     local speedSavings = previous.fastScore > 0 and ((previous.fastScore - best.fastScore) / previous.fastScore) or 0
     if speedSavings >= FAST_SWITCH_THRESHOLD then return true end
-    local costSavings = previous.score > 0 and ((previous.score - best.score) / previous.score) or 0
-    return math.abs(speedSavings) < 0.01 and costSavings >= SWITCH_SAVINGS_THRESHOLD
+    local prevScore = previous.effectiveScore or previous.score
+    local bestScore = best.effectiveScore or best.score
+    local costSavings = prevScore > 0 and ((prevScore - bestScore) / prevScore) or 0
+    return math.abs(speedSavings) < 0.01 and costSavings >= ECONOMY_SWITCH_THRESHOLD
   end
-  local savings = previous.score > 0 and ((previous.score - best.score) / previous.score) or 0
-  return savings >= SWITCH_SAVINGS_THRESHOLD
+  local prevScore = previous.effectiveScore or previous.score
+  local bestScore = best.effectiveScore or best.score
+  if prevScore <= 0 then return bestScore < prevScore end
+  local savings = (prevScore - bestScore) / prevScore
+  return savings >= ECONOMY_SWITCH_THRESHOLD
 end
 
 local function isRecipeKnown(recipe, options)
@@ -278,8 +314,85 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
     available, price = SPP.Auctionator:IsItemCurrentlyAvailable(recipeItem)
   end
   if available and price then return true, recipeItem, price, "auction", recipeItem end
+  -- If a fresh volume scan explicitly recorded available == 0, respect that the recipe is absent on AH.
+  local volRec = ColeProfessionPlannerDB and ColeProfessionPlannerDB.volumePrices
+    and ColeProfessionPlannerDB.volumePrices[recipeItem]
+  local volFreshAbsent = volRec and volRec.timestamp and (currentTime() - volRec.timestamp) <= (30 * 60)
+    and (volRec.available or 0) == 0
+  if not volFreshAbsent and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    local storedPrice, record = SPP.VanillaScanner:GetStoredPrice(recipeItem)
+    if storedPrice and storedPrice > 0 and (not record or (record.available or 1) > 0) then
+      return true, recipeItem, storedPrice, "auction", recipeItem
+    end
+  end
   local kind = blockedKind or "auction"
   return false, recipeItem, blockedCost, kind, recipeItem
+end
+
+local function getRecipeUnitNetCost(recipe, options)
+  local craftCost = SPP.Price:GetRecipeCost(recipe, options)
+  if not craftCost then return nil end
+  if options and options.subtractVendorSell then
+    local recovery = getRecipeVendorRecovery(recipe, 1, options)
+    return math.max(0, craftCost - recovery)
+  end
+  return craftCost
+end
+
+local function computeBaselinePerSkill(recipes, startSkill, targetSkill, options, acquiredRecipes)
+  local baseline = {}
+  local maxExp, maxPhase = options.maxExpansion or 2, options.maxPhase or 9
+  for _, recipe in ipairs(recipes) do
+    if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], maxExp, maxPhase)
+      and not isProgressionRecipe(recipe)
+      and recipe[SPP.R.LEARN] < targetSkill
+      and recipe[SPP.R.GRAY] > startSkill then
+      local allowed, _, acqCost = getRecipeAccess(recipe, options, acquiredRecipes)
+      if allowed and (not acqCost or acqCost <= 0) then
+        local unitCost = getRecipeUnitNetCost(recipe, options)
+        if unitCost then
+          local first = math.max(startSkill, recipe[SPP.R.LEARN])
+          local last = math.min(targetSkill - 1, recipe[SPP.R.GRAY] - 1)
+          for s = first, last do
+            local chance = SPP.Data:GetSkillupChance(recipe, s)
+            if chance > 0 then
+              local stepCost = unitCost / chance
+              if not baseline[s] or stepCost < baseline[s] then
+                baseline[s] = stepCost
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return baseline
+end
+
+local function amortizeAcquisitionCost(recipe, skill, targetSkill, acquisitionCost, fallbackCovered, baseline, options)
+  if not acquisitionCost or acquisitionCost <= 0 then return 0 end
+  local unitCost = getRecipeUnitNetCost(recipe, options)
+  if not unitCost then return acquisitionCost / math.max(1, fallbackCovered or 1) end
+  local last = math.min(targetSkill - 1, (recipe[SPP.R.GRAY] or skill) - 1)
+  local usefulPoints, totalSavings, fillsGap = 0, 0, false
+  for s = skill, last do
+    local chance = SPP.Data:GetSkillupChance(recipe, s)
+    if chance > 0 then
+      local stepCost = unitCost / chance
+      local base = baseline[s]
+      if not base then
+        usefulPoints = usefulPoints + 1
+        fillsGap = true
+      elseif stepCost < base then
+        usefulPoints = usefulPoints + 1
+        totalSavings = totalSavings + (base - stepCost)
+      end
+    end
+  end
+  if usefulPoints > 0 and (fillsGap or totalSavings > acquisitionCost) then
+    return acquisitionCost / usefulPoints
+  end
+  return acquisitionCost / math.max(1, fallbackCovered or 1)
 end
 
 local function getNextRecipeUnlock(recipes, skill, targetSkill, options, acquiredRecipes)
@@ -395,6 +508,7 @@ end
 function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   options = options or {}
   local routeMode = options.routeMode == "fast" and "fast" or "economy"
+  local subtractVendorSell = options.subtractVendorSell == true
   local recipes = SPP.Data.professions[profession]
   if not recipes then return nil, T("Unknown profession") end
   local maxSkill = (options.maxExpansion or 2) == 1 and 300 or 375
@@ -402,12 +516,12 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
 
   SPP.Price:ClearCache()
   local refreshShopping = self:BuildRefreshShopping(profession, startSkill, targetSkill, options)
-  local steps, total, shopping = {}, 0, {}
+  local steps, grossTotal, vendorRecoveryTotal, shopping = {}, 0, 0, {}
   local skippedMissingItems = {}
   local craftedStock = {}
   local inventoryStock = SPP.Inventory:Copy(options.inventory)
-  local previousRecipe, inventoryApplied = nil, false
-  local acquiredRecipes, opportunityMap, seasonalMap, retiredRecipes = {}, {}, {}, {}
+  local previousRecipe, previousUsedInventory, inventoryApplied = nil, false, false
+  local acquiredRecipes, opportunityMap, seasonalMap, usedRecipes = {}, {}, {}, {}
   local skippedProgressionRecipes = {}
   local completedMandatoryRank = getCompletedMandatoryRank(recipes, {}, inventoryStock)
   for _, recipe in ipairs(recipes) do
@@ -423,6 +537,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       table.insert(skippedProgressionRecipes, recipe)
     end
   end
+  local baseline = computeBaselinePerSkill(recipes, startSkill, targetSkill, options, acquiredRecipes)
+  local stepBlockLimit = routeMode == "fast" and BLOCK_SKILL_POINTS or 1
   local skill = startSkill
   local completedMandatorySpells = {}
   while skill < targetSkill do
@@ -445,9 +561,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
             profession, startSkill, targetSkill, options, refreshShopping, { [missingRecipeItem] = true }
           ) or nil
       end
-      local reagentCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory = recipeCostWithStock(
-        mandatoryRecipe, 1, craftedStock, inventoryStock, options
-      )
+      local reagentCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta =
+        recipeCostWithStock(mandatoryRecipe, 1, craftedStock, inventoryStock, options)
       if not reagentCost then
         return nil, T("Missing price for required progression material: %s", SPP.Data:GetItemName(missingItem)),
           buildPriceScan(profession, startSkill, targetSkill, options, refreshShopping, { [missingItem] = true })
@@ -468,13 +583,18 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       local skillupChance = SPP.Data:GetSkillupChance(mandatoryRecipe, skill)
       local skillGain = skillupChance >= 0.999 and 1 or 0
       local stepEnd = math.min(targetSkill, skill + skillGain)
+      local stepGross = reagentCost + (acquisitionCost or 0)
+      local stepVendorDelta = subtractVendorSell and (vendorDelta or 0) or 0
+      local stepDisplayCost = subtractVendorSell and math.max(0, stepGross - stepVendorDelta) or stepGross
       table.insert(steps, {
         recipe = mandatoryRecipe,
         fromSkill = skill,
         toSkill = stepEnd,
         expectedCrafts = 1,
         unitCost = reagentCost,
-        cost = reagentCost + (acquisitionCost or 0),
+        cost = stepDisplayCost,
+        grossCost = stepGross,
+        vendorRecovery = stepVendorDelta,
         materials = stepMaterials,
         craftSeconds = craftSeconds,
         craftTimeEstimated = craftTimeEstimated,
@@ -485,56 +605,73 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         mandatory = true,
         skillGain = skillGain
       })
-      total = total + reagentCost + (acquisitionCost or 0)
+      grossTotal = grossTotal + stepGross
+      vendorRecoveryTotal = vendorRecoveryTotal + stepVendorDelta
       inventoryApplied = inventoryApplied or stepUsedInventory
       previousRecipe = nil
+      previousUsedInventory = false
       skill = stepEnd
     else
-    local candidates, best, bestRetired, rareCandidates, missingItems = nil, nil, nil, nil, {}
-    local nextUnlockSkill = getNextRecipeUnlock(recipes, skill, targetSkill, options, acquiredRecipes)
+    local candidates, best, rareCandidates, missingItems = nil, nil, nil, {}
     local blockTargetSkill = targetSkill
     if nextMandatorySkill then blockTargetSkill = math.min(blockTargetSkill, nextMandatorySkill) end
-    if nextUnlockSkill then blockTargetSkill = math.min(blockTargetSkill, nextUnlockSkill) end
+    if stepBlockLimit > 1 then
+      local nextUnlockSkill = getNextRecipeUnlock(recipes, skill, targetSkill, options, acquiredRecipes)
+      if nextUnlockSkill then blockTargetSkill = math.min(blockTargetSkill, nextUnlockSkill) end
+    end
     for _, recipe in ipairs(recipes) do
       if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], options.maxExpansion or 2, options.maxPhase or 9)
         and not isProgressionRecipe(recipe) and recipe[SPP.R.LEARN] <= skill then
         local block, missingItem = evaluateRecipeBlock(
-          recipe, skill, blockTargetSkill, craftedStock, inventoryStock, options
+          recipe, skill, blockTargetSkill, craftedStock, inventoryStock, options, stepBlockLimit
         )
         if block then
             local allowed, acquisitionItem, acquisitionCost, acquisitionKind, recipeItem = getRecipeAccess(
               recipe, options, acquiredRecipes
             )
             if allowed then
-              local totalExpectedCost = block.reagentCost + (acquisitionCost or 0)
+              local totalGrossCost = block.reagentCost + (acquisitionCost or 0)
+              local stepVendorDelta = subtractVendorSell and (block.vendorDelta or 0) or 0
+              local stepDisplayCost = subtractVendorSell and math.max(0, totalGrossCost - stepVendorDelta) or totalGrossCost
+              local amortizedAcq = amortizeAcquisitionCost(
+                recipe, skill, targetSkill, acquisitionCost, block.covered, baseline, options
+              )
+              local rawScore = block.score + amortizedAcq
+              -- Avoid noisy A->B->A oscillations for <2% differences without ever blocking a return after bag mats run out.
+              local effectiveScore = rawScore
+              if usedRecipes[recipe] and recipe ~= previousRecipe and not previousUsedInventory then
+                effectiveScore = rawScore * RETURN_RECIPE_BIAS
+              end
               local craftSecondsPerCast = getRecipeCraftTime(recipe)
               local candidate = {
-                recipe = recipe, expectedCost = totalExpectedCost, reagentCost = block.reagentCost,
+                recipe = recipe, expectedCost = stepDisplayCost, grossCost = totalGrossCost,
+                vendorDelta = stepVendorDelta, reagentCost = block.reagentCost,
                 expectedCrafts = block.expectedCrafts, covered = block.covered,
                 craftCost = block.reagentCost / block.expectedCrafts,
                 craftedStock = block.craftedStock, inventoryStock = block.inventoryStock,
                 shopping = block.shopping, usedInventory = block.usedInventory,
                 acquisitionItem = acquisitionItem, acquisitionCost = acquisitionCost,
                 acquisitionKind = acquisitionKind, recipeItem = recipeItem,
-                score = block.score + ((acquisitionCost or 0) / block.covered),
+                score = rawScore, effectiveScore = effectiveScore,
                 fastScore = (block.expectedCrafts * craftSecondsPerCast) / block.covered
               }
               candidates = candidates or {}
               table.insert(candidates, candidate)
-              if retiredRecipes[recipe] then
-                if isBetterCandidate(candidate, bestRetired, routeMode) then bestRetired = candidate end
-              elseif isBetterCandidate(candidate, best, routeMode) then
+              if isBetterCandidate(candidate, best, routeMode) then
                 best = candidate
               end
             elseif acquisitionKind == "seasonal" then
               seasonalMap[recipe[SPP.R.SPELL]] = recipe
             elseif acquisitionItem and (options.includeRareRecipes or acquisitionKind == "vendor-optional"
               or acquisitionKind == "vendor-unconfirmed") then
+              local amortizedRareAcq = amortizeAcquisitionCost(
+                recipe, skill, targetSkill, acquisitionCost, block.covered, baseline, options
+              )
               rareCandidates = rareCandidates or {}
               table.insert(rareCandidates, {
                 recipe = recipe, itemId = acquisitionItem,
                 expectedCost = block.reagentCost + (acquisitionCost or 0),
-                score = block.score + ((acquisitionCost or 0) / block.covered),
+                score = block.score + amortizedRareAcq,
                 covered = block.covered, acquisitionKind = acquisitionKind
               })
             end
@@ -544,7 +681,6 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         end
       end
     end
-    best = best or bestRetired
     if not best then
       local missing = {}
       for itemId in pairs(missingItems) do table.insert(missing, SPP.Data:GetItemName(itemId)) end
@@ -560,7 +696,22 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     if previousRecipe and best.recipe ~= previousRecipe then
       for _, candidate in ipairs(candidates or {}) do
         if candidate.recipe == previousRecipe then
-          if not shouldSwitchRecipe(candidate, best, routeMode) then best = candidate end
+          -- Avoid 1-point ping-pong (craft 1 bolt -> craft 1 belt -> craft 1 bolt):
+          -- while the producer recipe is still orange (100% skill-up), finish stacking its output before consuming it.
+          local prevOutput = previousRecipe[SPP.R.OUTPUT]
+          local isImmediateConsumer = false
+          if prevOutput and (craftedStock[prevOutput] or 0) > 0 and SPP.Data:GetSkillupChance(previousRecipe, skill) >= 0.999 then
+            local reagents = best.recipe[SPP.R.REAGENTS] or {}
+            for idx = 1, #reagents, 2 do
+              if reagents[idx] == prevOutput then
+                isImmediateConsumer = true
+                break
+              end
+            end
+          end
+          if isImmediateConsumer or not shouldSwitchRecipe(candidate, best, routeMode) then
+            best = candidate
+          end
           break
         end
       end
@@ -585,7 +736,9 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       end
     end
 
-    if previousRecipe and best.recipe ~= previousRecipe then retiredRecipes[previousRecipe] = true end
+    if previousRecipe and best.recipe ~= previousRecipe then
+      usedRecipes[previousRecipe] = true
+    end
     craftedStock = best.craftedStock
     inventoryStock = best.inventoryStock
     local stepMaterials = {}
@@ -595,7 +748,12 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       shopping[best.acquisitionItem] = (shopping[best.acquisitionItem] or 0) + 1
       stepMaterials[best.acquisitionItem] = (stepMaterials[best.acquisitionItem] or 0) + 1
     end
-    if best.acquisitionKind then acquiredRecipes[best.recipe[SPP.R.SPELL]] = true end
+    if best.acquisitionKind then
+      acquiredRecipes[best.recipe[SPP.R.SPELL]] = true
+      if (best.acquisitionCost or 0) > 0 then
+        baseline = computeBaselinePerSkill(recipes, skill, targetSkill, options, acquiredRecipes)
+      end
+    end
     inventoryApplied = inventoryApplied or best.usedInventory
     local blockEnd = skill + best.covered
     local craftSecondsPerCast, craftTimeEstimated = getRecipeCraftTime(best.recipe)
@@ -604,7 +762,11 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     if previous and previous.recipe == best.recipe then
       previous.toSkill = blockEnd
       previous.expectedCrafts = previous.expectedCrafts + best.expectedCrafts
-      previous.cost = previous.cost + best.expectedCost
+      previous.grossCost = (previous.grossCost or previous.cost or 0) + best.grossCost
+      previous.vendorRecovery = (previous.vendorRecovery or 0) + best.vendorDelta
+      previous.cost = subtractVendorSell
+        and math.max(0, previous.grossCost - previous.vendorRecovery)
+        or previous.grossCost
       previous.craftSeconds = previous.craftSeconds + blockCraftSeconds
       previous.craftTimeEstimated = previous.craftTimeEstimated or craftTimeEstimated
       mergeShopping(previous.materials, stepMaterials)
@@ -620,6 +782,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         expectedCrafts = best.expectedCrafts,
         unitCost = best.craftCost,
         cost = best.expectedCost,
+        grossCost = best.grossCost,
+        vendorRecovery = best.vendorDelta,
         materials = stepMaterials,
         craftSeconds = blockCraftSeconds,
         craftTimeEstimated = craftTimeEstimated,
@@ -629,11 +793,15 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         recipeItem = best.recipeItem
       })
     end
-    total = total + best.expectedCost
+    grossTotal = grossTotal + best.grossCost
+    vendorRecoveryTotal = vendorRecoveryTotal + best.vendorDelta
     previousRecipe = best.recipe
+    previousUsedInventory = best.usedInventory == true
     skill = blockEnd
     end
   end
+  local netRecovery = math.max(0, vendorRecoveryTotal)
+  local total = subtractVendorSell and math.max(0, grossTotal - netRecovery) or grossTotal
   local recipeOpportunities = {}
   for _, opportunity in pairs(opportunityMap) do table.insert(recipeOpportunities, opportunity) end
   table.sort(recipeOpportunities, function(a, b) return a.estimatedSavings > b.estimatedSavings end)
@@ -642,25 +810,43 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   table.sort(seasonalExclusions, function(a, b) return a[SPP.R.LEARN] < b[SPP.R.LEARN] end)
   local skippedMissingPriceCount = 0
   for _ in pairs(skippedMissingItems) do skippedMissingPriceCount = skippedMissingPriceCount + 1 end
-  return {
+  local selectionText = (routeMode == "fast"
+    and T("Fast: up to %d-point blocks, %d%% faster to switch", BLOCK_SKILL_POINTS, math.floor(FAST_SWITCH_THRESHOLD * 100 + 0.5))
+    or T("Economy: optimal cost (%.1f%% switch threshold)", ECONOMY_SWITCH_THRESHOLD * 100))
+    .. (options.includeVendorRecipes and T(" | vendor trips allowed") or T(" | no vendor travel"))
+    .. (subtractVendorSell and T(" | vendor sellback") or "")
+    .. (#skippedProgressionRecipes > 0 and T(" | missing requirements skipped") or "")
+  local plan = {
     profession = profession, fromSkill = startSkill, toSkill = targetSkill,
     maxExpansion = options.maxExpansion or 2, maxPhase = options.maxPhase or 9,
     routeMode = routeMode,
     includeVendorRecipes = options.includeVendorRecipes == true,
     skipUnavailableProgression = options.skipUnavailableProgression == true,
-    totalCost = total, steps = steps, shopping = shopping, usedInventory = inventoryApplied,
+    subtractVendorSell = subtractVendorSell,
+    totalCost = total, grossCost = grossTotal, vendorRecovery = netRecovery,
+    steps = steps, shopping = shopping, usedInventory = inventoryApplied,
     refreshShopping = refreshShopping,
     recipeOpportunities = recipeOpportunities,
     seasonalExclusions = seasonalExclusions,
     skippedProgressionRecipes = skippedProgressionRecipes,
     skippedMissingPriceCount = skippedMissingPriceCount,
     calculatedAt = currentTime(),
-    selection = (routeMode == "fast"
-      and T("Fast: up to %d-point blocks, %d%% faster to switch", BLOCK_SKILL_POINTS, math.floor(FAST_SWITCH_THRESHOLD * 100 + 0.5))
-      or T("Economy: up to %d-point blocks, %d%% minimum savings to switch", BLOCK_SKILL_POINTS, math.floor(SWITCH_SAVINGS_THRESHOLD * 100 + 0.5)))
-      .. (options.includeVendorRecipes and T(" | vendor trips allowed") or T(" | no vendor travel"))
-      .. (#skippedProgressionRecipes > 0 and T(" | missing requirements skipped") or "")
+    selection = selectionText
   }
+  -- Mathematical guarantee: Economy never returns a route more expensive than Fast on the same inputs.
+  if routeMode == "economy" and not options._skipCrossCheck then
+    local fastOpts = {}
+    for k, v in pairs(options) do fastOpts[k] = v end
+    fastOpts.routeMode = "fast"
+    fastOpts._skipCrossCheck = true
+    local fastPlan = self:Build(profession, startSkill, targetSkill, fastOpts)
+    if fastPlan and fastPlan.totalCost and fastPlan.totalCost + 0.01 < plan.totalCost then
+      fastPlan.routeMode = "economy"
+      fastPlan.selection = selectionText
+      return fastPlan
+    end
+  end
+  return plan
 end
 
 local function copyNumberMap(source)
@@ -683,7 +869,10 @@ function SPP.Planner:SerializePlan(plan)
     routeMode = plan.routeMode,
     includeVendorRecipes = plan.includeVendorRecipes == true,
     skipUnavailableProgression = plan.skipUnavailableProgression == true,
+    subtractVendorSell = plan.subtractVendorSell == true,
     totalCost = plan.totalCost,
+    grossCost = plan.grossCost,
+    vendorRecovery = plan.vendorRecovery,
     usedInventory = plan.usedInventory,
     skippedMissingPriceCount = plan.skippedMissingPriceCount,
     calculatedAt = plan.calculatedAt,
@@ -756,7 +945,10 @@ function SPP.Planner:RestorePlan(saved)
     routeMode = saved.routeMode == "fast" and "fast" or "economy",
     includeVendorRecipes = includeVendorRecipes,
     skipUnavailableProgression = saved.skipUnavailableProgression == true,
+    subtractVendorSell = saved.subtractVendorSell == true,
     totalCost = saved.totalCost,
+    grossCost = saved.grossCost,
+    vendorRecovery = saved.vendorRecovery or 0,
     usedInventory = saved.usedInventory,
     skippedMissingPriceCount = saved.skippedMissingPriceCount or 0,
     calculatedAt = saved.calculatedAt,
