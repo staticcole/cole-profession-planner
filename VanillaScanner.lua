@@ -1103,37 +1103,31 @@ end
 
 function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
-  local isStdVendor = SPP.Data and SPP.Data.IsStandardVendorReagent and SPP.Data:IsStandardVendorReagent(itemId)
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
   local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId)
-  local price, record = nil, nil
-  if not isStdVendor then
-    price, record = self:GetStoredPrice(itemId)
+  local price, record = self:GetStoredPrice(itemId)
+  if not price and SPP.Price and SPP.Price.GetAuctionPrice then
+    price = SPP.Price:GetAuctionPrice(itemId)
   end
   local recipe = SPP.Data and SPP.Data.GetRecipeByItem and SPP.Data:GetRecipeByItem(itemId) or nil
   local deMeta = SPP.Disenchant and SPP.Disenchant.GetItemMeta and SPP.Disenchant:GetItemMeta(itemLink or itemId) or nil
-  if not isStdVendor and not price and not (vendorBase and vendorBase > 0) and not sellPrice and not recipe and not deMeta then
+  if not price and not (vendorBase and vendorBase > 0) and not sellPrice and not recipe and not deMeta then
     return
   end
 
-  if isStdVendor and vendorBase and vendorBase > 0 then
+  if vendorBase and vendorBase > 0 then
     local activePrice, activePct = SPP.Data:GetDiscountedVendorPrice(itemId)
     local leftLabel = activePct > 0 and T("Vendor (-%d%%)", activePct) or T("Vendor")
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(activePrice), 1, 0.82, 0, 1, 1, 1)
     addDiscountVariantsLine(tooltip, T("Vendor"), activePct, function(pct)
       return SPP.Data:ApplyVendorDiscount(vendorBase, pct)
     end)
-  elseif price then
+  end
+
+  if price then
     local age = record and record.timestamp and formatAge(currentTime() - record.timestamp) or ""
     local leftLabel = age ~= "" and T("Auction (%s)", age) or T("Auction")
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(price), 1, 0.82, 0, 1, 1, 1)
-  elseif vendorBase and vendorBase > 0 then
-    local activePrice, activePct = SPP.Data:GetDiscountedVendorPrice(itemId)
-    local leftLabel = activePct > 0 and T("Vendor (-%d%%)", activePct) or T("Vendor")
-    tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(activePrice), 1, 0.82, 0, 1, 1, 1)
-    addDiscountVariantsLine(tooltip, T("Vendor"), activePct, function(pct)
-      return SPP.Data:ApplyVendorDiscount(vendorBase, pct)
-    end)
   end
 
   if sellPrice and sellPrice > 0 then
