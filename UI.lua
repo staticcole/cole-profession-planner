@@ -100,6 +100,9 @@ local function getStepMaterialRows(step)
 end
 
 local function formatStepMaterials(step)
+  if step and step.gathering then
+    return T("No smelting skill-up in this range — gather ore veins in the world")
+  end
   local parts = {}
   if step and step.acquisitionKind == "trainer" then
     table.insert(parts, T("TRAIN RECIPE"))
@@ -837,6 +840,17 @@ function SPP.UI:CreatePlanRow(parent, index)
   row:SetScript("OnEnter", function(self)
     if not self.step then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if self.step.gathering then
+      GameTooltip:SetText(T("Mine ore veins"), 0.55, 0.85, 1)
+      GameTooltip:AddDoubleLine(T("Skill"), self.step.fromSkill .. " - " .. self.step.toSkill, 0.7, 0.8, 1, 1, 1, 1)
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(
+        T("No smelting recipe grants skill-ups in this range. Mine ore veins in the world until skill %d to continue smelting.", self.step.toSkill),
+        0.9, 0.9, 0.9, true
+      )
+      GameTooltip:Show()
+      return
+    end
     GameTooltip:SetText(SPP.Data:GetRecipeName(self.step.recipe), 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Skill"), self.step.fromSkill .. " - " .. self.step.toSkill, 0.7, 0.8, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Expected crafts"), string.format("%.1f", self.step.expectedCrafts), 0.7, 0.8, 1, 1, 1, 1)
@@ -2457,25 +2471,38 @@ function SPP.UI:UpdatePlanRows()
       row.skill:SetText(step.mandatory and (step.skillGain or 0) == 0
         and T("%d craft", step.fromSkill)
         or (step.fromSkill .. " - " .. step.toSkill))
-      row.name:SetText(SPP.Data:GetRecipeName(step.recipe))
-      row.icon:SetTexture(recipeIcon(step.recipe))
-      if row.accent then
-        local stepColor = COLORS[SPP.Data:GetColor(step.recipe, step.fromSkill or 1)] or COLORS.orange
-        row.accent:SetVertexColor(stepColor[1], stepColor[2], stepColor[3], 0.92)
+      if step.gathering then
+        row.name:SetText(T("Mine ore veins"))
+        row.name:SetTextColor(0.55, 0.85, 1)
+        row.icon:SetTexture(PROFESSION_ICONS.mining)
+        if row.accent then row.accent:SetVertexColor(0.35, 0.72, 1, 0.92) end
+        row.materials:SetText(formatStepMaterials(step))
+        row.crafts:SetText("—")
+        row.time:SetText("—")
+        row.cost:SetText("|cff888888—|r")
+        row.flags:SetText("|cff70b8ff" .. T("gather") .. "|r")
+      else
+        row.name:SetText(SPP.Data:GetRecipeName(step.recipe))
+        row.name:SetTextColor(1, 1, 1)
+        row.icon:SetTexture(recipeIcon(step.recipe))
+        if row.accent then
+          local stepColor = COLORS[SPP.Data:GetColor(step.recipe, step.fromSkill or 1)] or COLORS.orange
+          row.accent:SetVertexColor(stepColor[1], stepColor[2], stepColor[3], 0.92)
+        end
+        row.materials:SetText(formatStepMaterials(step))
+        row.crafts:SetText(string.format("%.1f", step.expectedCrafts))
+        row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
+        row.cost:SetText(formatTooltipCoins(step.cost))
+        local flags = {}
+        if step.usedInventory then table.insert(flags, "|cff75c94f" .. T("bags") .. "|r") end
+        if step.acquisitionItem then table.insert(flags, "|cffffd34e" .. T("recipe") .. "|r") end
+        if step.recipe[SPP.R.REQUIRED] then
+          table.insert(flags, "|cffffd34e" .. T("tool") .. "|r")
+        elseif step.mandatory then
+          table.insert(flags, "|cffffd34e" .. T("req.") .. "|r")
+        end
+        row.flags:SetText(table.concat(flags, "  "))
       end
-      row.materials:SetText(formatStepMaterials(step))
-      row.crafts:SetText(string.format("%.1f", step.expectedCrafts))
-      row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
-      row.cost:SetText(formatTooltipCoins(step.cost))
-      local flags = {}
-      if step.usedInventory then table.insert(flags, "|cff75c94f" .. T("bags") .. "|r") end
-      if step.acquisitionItem then table.insert(flags, "|cffffd34e" .. T("recipe") .. "|r") end
-      if step.recipe[SPP.R.REQUIRED] then
-        table.insert(flags, "|cffffd34e" .. T("tool") .. "|r")
-      elseif step.mandatory then
-        table.insert(flags, "|cffffd34e" .. T("req.") .. "|r")
-      end
-      row.flags:SetText(table.concat(flags, "  "))
     end
     if not step then
       row.step = nil

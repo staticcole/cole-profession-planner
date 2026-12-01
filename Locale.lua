@@ -576,7 +576,12 @@ local RU = {
   ["Recipe Cost"] = "Покупка рецепта",
   ["Recipe reagents (per craft)"] = "Реагенты рецепта (на 1 шт.)",
   ["Mining (%d): ore smelting up to skill %d is included."] = "Горное дело (%d): выплавка руды до навыка %d.",
-  ["Mining alt (%d): ore smelting up to skill %d is included."] = "Альт с Горным делом (%d): выплавка руды до навыка %d."
+  ["Mining alt (%d): ore smelting up to skill %d is included."] = "Альт с Горным делом (%d): выплавка руды до навыка %d.",
+  ["Mine ore veins"] = "Добыча руды в мире",
+  ["No smelting skill-up in this range — gather ore veins in the world"] = "Плавка не даёт навык — добывайте жилы руды в мире",
+  ["No smelting recipe grants skill-ups in this range. Mine ore veins in the world until skill %d to continue smelting."] = "В этом диапазоне плавка не повышает навык. Добывайте руду в мире до навыка %d, чтобы продолжить прокачку плавкой.",
+  ["Gather ore veins in the world (no smelting)"] = "Добывайте жилы руды в мире (плавка не даёт навык)",
+  ["gather"] = "добыча"
 }
 
 local function detectClientLanguage()
