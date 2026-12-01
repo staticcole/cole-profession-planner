@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.46-tbc
+----------
+
+- Fixed profession trainer references so recipes only list trainers who can actually teach that skill tier:
+  - On WoW Forever, Artisan (226-300) recipes now point strictly to Artisan trainers (Kylanna Windwhisper / Rogvar, Brikk Keencraft, Annora, Buzzek Bracketswing, Drakk Stonehand / Hahrana Ironhide, Timothy Worthington / Daryl Stack, Doctor Gustaf VanHowzen / Doctor Gregory Victor), and Expert (151-225) recipes no longer show Apprentice or Journeyman trainers.
+  - On TBC Classic Anniversary, Master (301-375) recipes now point strictly to Outland Master trainers (plus specialization masters), removing Azeroth Artisan trainers and Apprentice/Journeyman trainers that had leaked onto higher-tier recipes.
+
 0.9.45-tbc
 ----------
 

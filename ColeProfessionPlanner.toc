@@ -3,7 +3,7 @@
 ## Notes: Profession leveling planner, built-in Auction House scanner, craft cost/profit overlay, and Recipe Library for TBC Anniversary.
 ## Notes-ruRU: Планировщик прокачки профессий, встроенный сканер аукциона, расчёт себестоимости/профита и база рецептов для TBC Anniversary.
 ## Author: Sol
-## Version: 0.9.45-tbc
+## Version: 0.9.46-tbc
 ## X-Flavor: TBC Anniversary
 ## X-Curse-Project-ID: 1612847
 ## IconTexture: Interface\AddOns\ColeProfessionPlanner\Media\ColeIcon.tga
