@@ -1,6 +1,15 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.55-tbc
+----------
+
+- Added two dedicated craft profitability analysis tabs in the main window:
+  - "AH Profit" finds the most profitable items to craft and sell on the Auction House (after the 5% AH cut).
+  - "DE Profit" finds the most profitable gear crafts to disenchant into enchanting reagents, showing expected DE value, DE profit, ROI%, and primary reagent drops per row (with full probabilities in the hover tooltip).
+- Both tabs support My Profs / Current / All Profs scope switching, Known only and Profit > 0 filters, live search (by recipe, profession, reagent, or DE reagent), sorting by Profit / ROI % / Cost, and one-click AH reagent search, + Craft List, and Map actions.
+- Fully localized in English and Russian.
+
 0.9.54-tbc
 ----------
 
