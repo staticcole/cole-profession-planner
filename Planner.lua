@@ -479,6 +479,66 @@ local function amortizeAcquisitionCost(recipe, skill, targetSkill, acquisitionCo
   return acquisitionCost / math.max(1, fallbackCovered or 1)
 end
 
+local function createRankUnlockStep(profession, cap, maxExpansion)
+  local unlock = SPP.Data and SPP.Data.GetProfessionRankUnlock
+    and SPP.Data:GetProfessionRankUnlock(profession, cap, maxExpansion) or nil
+  if not unlock then return nil end
+  local synthRecipe = {
+    [SPP.R.SPELL] = 0,
+    [SPP.R.NAME] = string.format("Unlock %s (%d-%d)", unlock.tier or "Artisan", unlock.cap, unlock.nextCap),
+    [SPP.R.EXPANSION] = cap >= 300 and 2 or 1,
+    [SPP.R.PHASE] = 1,
+    [SPP.R.PHASE_EXACT] = 1,
+    [SPP.R.LEARN] = cap,
+    [SPP.R.ORANGE] = cap,
+    [SPP.R.YELLOW] = cap,
+    [SPP.R.GREEN] = cap,
+    [SPP.R.GRAY] = cap,
+    [SPP.R.SOURCE] = {},
+    [SPP.R.REAGENTS] = {},
+    [SPP.R.PROFESSION] = profession
+  }
+  return {
+    recipe = synthRecipe,
+    fromSkill = cap,
+    toSkill = cap,
+    expectedCrafts = 0,
+    unitCost = 0,
+    cost = 0,
+    grossCost = 0,
+    vendorRecovery = 0,
+    materials = {},
+    craftSeconds = 0,
+    craftTimeEstimated = false,
+    rankUnlock = true,
+    unlockCap = cap,
+    unlockInfo = unlock
+  }
+end
+
+local RANK_UNLOCK_CAPS = { 150, 225, 300 }
+
+local function getDueOrNextRankUnlock(profession, skill, targetSkill, options, unlockedCaps)
+  if not (options and options.includeRankUnlocks) then return nil, nil end
+  local maxExp = options.maxExpansion or 2
+  local currentMaxRank = options.currentMaxRank
+  local nextCap
+  for _, cap in ipairs(RANK_UNLOCK_CAPS) do
+    if not unlockedCaps[cap]
+      and cap < targetSkill
+      and (currentMaxRank == nil or currentMaxRank <= cap)
+      and SPP.Data and SPP.Data.GetProfessionRankUnlock
+      and SPP.Data:GetProfessionRankUnlock(profession, cap, maxExp) then
+      if skill >= cap then
+        return cap, nil
+      elseif not nextCap or cap < nextCap then
+        nextCap = cap
+      end
+    end
+  end
+  return nil, nextCap
+end
+
 local function createMiningGatherStep(fromSkill, toSkill)
   local synthRecipe = {
     [SPP.R.SPELL] = 0,
@@ -668,8 +728,19 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   local stepBlockLimit = routeMode == "fast" and BLOCK_SKILL_POINTS or 1
   local skill = startSkill
   local completedMandatorySpells = {}
+  local unlockedCaps = {}
   while skill < targetSkill do
     options.activeSkill = skill
+    local dueUnlockCap, nextUnlockCap = getDueOrNextRankUnlock(profession, skill, targetSkill, options, unlockedCaps)
+    if dueUnlockCap then
+      unlockedCaps[dueUnlockCap] = true
+      local unlockStep = createRankUnlockStep(profession, dueUnlockCap, options.maxExpansion or 2)
+      if unlockStep then
+        table.insert(steps, unlockStep)
+        previousRecipe = nil
+        previousUsedInventory = false
+      end
+    else
     local mandatoryRecipe, nextMandatorySkill = getMandatoryProgression(
       recipes, skill, targetSkill, craftedStock, inventoryStock, options
     )
@@ -746,6 +817,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     local blockedVendorSample, blockedAuctionSample = nil, nil
     local blockTargetSkill = targetSkill
     if nextMandatorySkill then blockTargetSkill = math.min(blockTargetSkill, nextMandatorySkill) end
+    if nextUnlockCap then blockTargetSkill = math.min(blockTargetSkill, nextUnlockCap) end
     if stepBlockLimit > 1 then
       local nextUnlockSkill = getNextRecipeUnlock(recipes, skill, targetSkill, options, acquiredRecipes)
       if nextUnlockSkill then blockTargetSkill = math.min(blockTargetSkill, nextUnlockSkill) end
@@ -834,6 +906,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
           end
         end
         local gatherEnd = nextSmeltSkill and math.min(targetSkill, nextSmeltSkill) or targetSkill
+        if nextUnlockCap then gatherEnd = math.min(gatherEnd, nextUnlockCap) end
         local previous = steps[#steps]
         if previous and previous.gathering then
           previous.toSkill = gatherEnd
@@ -995,6 +1068,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     skill = blockEnd
     end
     end
+    end
   end
   local netRecovery = math.max(0, vendorRecoveryTotal)
   local total = subtractVendorSell and math.max(0, grossTotal - netRecovery) or grossTotal
@@ -1149,6 +1223,8 @@ function SPP.Planner:SerializePlan(plan)
       recipeItem = step.recipeItem,
       mandatory = step.mandatory,
       gathering = step.gathering == true or nil,
+      rankUnlock = step.rankUnlock == true or nil,
+      unlockCap = step.unlockCap,
       skillGain = step.skillGain
     })
   end
@@ -1209,7 +1285,10 @@ function SPP.Planner:RestorePlan(saved)
     restored = true
   }
   for _, savedStep in ipairs(saved.steps or {}) do
-    if savedStep.gathering then
+    if savedStep.rankUnlock and savedStep.unlockCap then
+      local restoredUnlock = createRankUnlockStep(saved.profession, savedStep.unlockCap, saved.maxExpansion or 2)
+      if restoredUnlock then table.insert(plan.steps, restoredUnlock) end
+    elseif savedStep.gathering then
       table.insert(plan.steps, createMiningGatherStep(savedStep.fromSkill, savedStep.toSkill))
     else
     local recipe = recipesBySpell[savedStep.spellId]

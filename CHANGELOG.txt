@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.54-tbc
+----------
+
+- Added profession skill-cap unlock steps (Artisan 225-300 for all 10 professions, Expert 150-225 books/special trainers, and TBC Master 300-375 Outland trainers/books) directly inside the Leveling Route and docked Leveling Guide whenever your route crosses a cap you have not unlocked yet.
+- Each unlock step shows the faction-appropriate trainer, vendor, or quest giver with zone, coordinates, quest/book details (such as Clamlette Surprise for Cooking, Triage for First Aid, and Annora in Uldaman for Enchanting), and TomTom /way command — click any unlock step to open it on the map or set a TomTom waypoint.
+
 0.9.53-tbc
 ----------
 

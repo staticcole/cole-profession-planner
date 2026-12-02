@@ -99,7 +99,34 @@ local function getStepMaterialRows(step)
   return rows
 end
 
+local function formatRankUnlockSummary(step)
+  local unlock = step and step.unlockInfo
+  if not unlock then return "" end
+  local first = unlock.sources and unlock.sources[1]
+  local parts = {}
+  if first then
+    local npc = first[SPP.S.NPC_NAME] or first[SPP.S.NAME] or ""
+    local loc = first[SPP.S.LOCATION] or ""
+    local coords = (first[SPP.S.X] and first[SPP.S.Y])
+      and string.format(" (%.1f, %.1f)", first[SPP.S.X], first[SPP.S.Y]) or ""
+    if npc ~= "" and loc ~= "" then
+      table.insert(parts, npc .. " — " .. loc .. coords)
+    elseif npc ~= "" then
+      table.insert(parts, npc .. coords)
+    elseif loc ~= "" then
+      table.insert(parts, loc .. coords)
+    end
+  end
+  if unlock.note and unlock.note ~= "" then
+    table.insert(parts, T(unlock.note))
+  end
+  return table.concat(parts, "  •  ")
+end
+
 local function formatStepMaterials(step)
+  if step and step.rankUnlock then
+    return formatRankUnlockSummary(step)
+  end
   if step and step.gathering then
     return T("No smelting skill-up in this range — gather ore veins in the world")
   end
@@ -840,6 +867,35 @@ function SPP.UI:CreatePlanRow(parent, index)
   row:SetScript("OnEnter", function(self)
     if not self.step then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if self.step.rankUnlock and self.step.unlockInfo then
+      local unlock = self.step.unlockInfo
+      local profName = SPP.Client and SPP.Client.GetProfessionDisplayName
+        and SPP.Client:GetProfessionDisplayName(unlock.profession) or unlock.profession
+      GameTooltip:SetText(T("Unlock %s: %s (%d-%d)", T(unlock.tier), profName, unlock.cap, unlock.nextCap), 1, 0.85, 0.25)
+      GameTooltip:AddLine(T("Required to raise %s above skill %d.", profName, unlock.cap), 0.9, 0.9, 0.9, true)
+      if unlock.note and unlock.note ~= "" then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(T(unlock.note), 1, 0.82, 0.2, true)
+      end
+      local hasMappable = false
+      for _, source in ipairs(unlock.sources or {}) do
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(SPP.Data:GetSourceText(source, false), 0.8, 0.9, 1, true)
+        local command = SPP.Map and SPP.Map.GetTomTomCommand and SPP.Map:GetTomTomCommand(source) or nil
+        if command then
+          hasMappable = true
+          GameTooltip:AddLine(command, 0.45, 1, 0.45, true)
+        elseif source[SPP.S.MAP_ID] then
+          hasMappable = true
+        end
+      end
+      if hasMappable then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(T("Click to open map / set TomTom waypoint."), 0.45, 1, 0.45, true)
+      end
+      GameTooltip:Show()
+      return
+    end
     if self.step.gathering then
       GameTooltip:SetText(T("Mine ore veins"), 0.55, 0.85, 1)
       GameTooltip:AddDoubleLine(T("Skill"), self.step.fromSkill .. " - " .. self.step.toSkill, 0.7, 0.8, 1, 1, 1, 1)
@@ -940,6 +996,17 @@ function SPP.UI:CreatePlanRow(parent, index)
   row:SetScript("OnLeave", function() GameTooltip:Hide() end)
   row:SetScript("OnClick", function(self)
     if not self.step then return end
+    if self.step.rankUnlock and self.step.unlockInfo and SPP.Map then
+      local sources = self.step.unlockInfo.sources or {}
+      local ok, message
+      if #sources > 1 and SPP.Map.OpenSourcePicker then
+        ok, message = SPP.Map:OpenSourcePicker(self.step.recipe, sources, self)
+      elseif sources[1] and SPP.Map.OpenSource then
+        ok, message = SPP.Map:OpenSource(sources[1])
+      end
+      if message then print("|cff75c94fCole:|r " .. message) end
+      return
+    end
     if self.step.acquisitionKind then
       SPP.UI:ShowRecipeOptions(self.step.recipe)
     elseif SPP.Companion and SPP.Companion.SelectRecipeInWindow then
@@ -1366,6 +1433,8 @@ function SPP.UI:GetPricingOptions()
   else
     subtractVendorSell = self.subtractVendorSellValue ~= false
   end
+  local knownProf = SPP.Client:GetProfessions()[self.profession]
+  local currentMaxRank = knownProf and (knownProf.maxRank or 0) or 0
   return {
     maxExpansion = self.expansion, maxPhase = self.phase,
     includeRareRecipes = includeRareRecipes,
@@ -1377,7 +1446,9 @@ function SPP.UI:GetPricingOptions()
     availableProfessions = available,
     professionRanks = ranks,
     activeProfession = self.profession,
-    activeSkill = self.skill
+    activeSkill = self.skill,
+    includeRankUnlocks = true,
+    currentMaxRank = currentMaxRank
   }
 end
 
@@ -2468,10 +2539,23 @@ function SPP.UI:UpdatePlanRows()
     if not step then row:Hide() else
       row.step = step
       row:Show()
-      row.skill:SetText(step.mandatory and (step.skillGain or 0) == 0
-        and T("%d craft", step.fromSkill)
-        or (step.fromSkill .. " - " .. step.toSkill))
-      if step.gathering then
+      row.skill:SetText(step.rankUnlock
+        and tostring(step.fromSkill)
+        or (step.mandatory and (step.skillGain or 0) == 0
+          and T("%d craft", step.fromSkill)
+          or (step.fromSkill .. " - " .. step.toSkill)))
+      if step.rankUnlock and step.unlockInfo then
+        local unlock = step.unlockInfo
+        row.name:SetText(T("Unlock %s (%d-%d)", T(unlock.tier), unlock.cap, unlock.nextCap))
+        row.name:SetTextColor(1, 0.85, 0.25)
+        row.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+        if row.accent then row.accent:SetVertexColor(0.35, 0.85, 1, 0.95) end
+        row.materials:SetText(formatStepMaterials(step))
+        row.crafts:SetText("—")
+        row.time:SetText("—")
+        row.cost:SetText("|cff888888—|r")
+        row.flags:SetText("|cff70d8ff" .. T("trainer") .. "|r")
+      elseif step.gathering then
         row.name:SetText(T("Mine ore veins"))
         row.name:SetTextColor(0.55, 0.85, 1)
         row.icon:SetTexture(PROFESSION_ICONS.mining)
