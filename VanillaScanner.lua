@@ -1130,8 +1130,11 @@ function SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId)
 end
 
 function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
-  if self.suppressItemTooltipOnce then
+  if self.suppressItemTooltipOnce and (not GameTooltip or tooltip == GameTooltip) then
     self.suppressItemTooltipOnce = false
+    return
+  end
+  if tooltip == GameTooltip and self.suppressAnalysisOwner and tooltip.GetOwner and tooltip:GetOwner() == self.suppressAnalysisOwner then
     return
   end
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end

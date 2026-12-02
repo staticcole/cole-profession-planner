@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.57-tbc
+----------
+
+- Fixed AH Profit and DE Profit row alignment: split the amber Buy recipe badge and source/reagent summary into two dedicated single-line regions with compact coin formatting so gold/silver/copper icons stay perfectly aligned on the baseline.
+- Rebalanced column spacing across Recipe, Profession, Source/DE Reagents, Craft Cost, AH Net/DE Value, Net Profit/DE Profit, and ROI so large numbers (+4104%, 200g+) never crowd adjacent columns.
+- Eliminated duplicate Auction/Vendor/Disenchant blocks on AH Profit and DE Profit hover tooltips on WoW Forever, and added the explicit After 5% AH Cut line to the disenchant breakdown.
+
 0.9.56-tbc
 ----------
 

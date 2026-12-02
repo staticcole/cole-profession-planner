@@ -878,6 +878,30 @@ local function formatDeSummaryShort(deEval)
   return table.concat(parts, ", ")
 end
 
+local function formatCompactBuyPrice(copper)
+  if not copper then return "?" end
+  local rounded = math.floor(math.abs(copper) + 0.5)
+  local gold = math.floor(rounded / 10000)
+  local silver = math.floor((rounded % 10000) / 100)
+  local bronze = rounded % 100
+  local gIcon = "|TInterface\\MoneyFrame\\UI-GoldIcon:10:10:1:0|t"
+  local sIcon = "|TInterface\\MoneyFrame\\UI-SilverIcon:10:10:1:0|t"
+  local cIcon = "|TInterface\\MoneyFrame\\UI-CopperIcon:10:10:1:0|t"
+  if gold > 0 then
+    if silver > 0 then
+      return string.format("%d%s %02d%s", gold, gIcon, silver, sIcon)
+    end
+    return string.format("%d%s", gold, gIcon)
+  end
+  if silver > 0 then
+    if bronze > 0 then
+      return string.format("%d%s %02d%s", silver, sIcon, bronze, cIcon)
+    end
+    return string.format("%d%s", silver, sIcon)
+  end
+  return string.format("%d%s", bronze, cIcon)
+end
+
 local function getAnalysisRecipeBuyInfo(recipe, isKnown, maxExp, maxPhase)
   if not recipe or isKnown then return nil end
   local recipeItem = recipe[SPP.R.RECIPE_ITEM]
@@ -915,9 +939,9 @@ local function getAnalysisRecipeBuyInfo(recipe, isKnown, maxExp, maxPhase)
 
   local badgeText
   if ahPrice and ahPrice > 0 then
-    badgeText = "|cffffb84d" .. T("Buy recipe: AH %s", formatTooltipCoins(ahPrice)) .. "|r"
+    badgeText = "|cffffb84d" .. T("Buy recipe: AH %s", formatCompactBuyPrice(ahPrice)) .. "|r"
   elseif vendorPrice and vendorPrice > 0 then
-    badgeText = "|cffffb84d" .. T("Buy recipe: Vendor %s", formatTooltipCoins(vendorPrice)) .. "|r"
+    badgeText = "|cffffb84d" .. T("Buy recipe: Vendor %s", formatCompactBuyPrice(vendorPrice)) .. "|r"
   elseif isBopRecipe then
     badgeText = "|cffff9944" .. T("Recipe required (BoP)") .. "|r"
   else
@@ -965,12 +989,12 @@ function SPP.UI:CreateAnalysisRow(parent, index)
 
   row.name = label(row, "")
   row.name:SetPoint("LEFT", iconHolder, "RIGHT", 7, 0)
-  row.name:SetSize(226, 28)
+  row.name:SetSize(200, 28)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 28, 1, false)
 
   row.professionBtn = CreateFrame("Button", nil, row)
-  row.professionBtn:SetPoint("LEFT", 272, 0)
+  row.professionBtn:SetPoint("LEFT", 246, 0)
   row.professionBtn:SetSize(124, 28)
   row.profession = label(row.professionBtn, "", "GameFontDisableSmall")
   row.profession:SetAllPoints()
@@ -978,32 +1002,40 @@ function SPP.UI:CreateAnalysisRow(parent, index)
   row.profession:SetTextColor(0.75, 0.82, 0.92)
   constrainFontString(row.profession, 28, 1, false)
 
+  row.buyBadge = label(row, "", "GameFontDisableSmall")
+  row.buyBadge:SetPoint("TOPLEFT", 378, -2)
+  row.buyBadge:SetPoint("TOPRIGHT", -498, -2)
+  row.buyBadge:SetHeight(14)
+  row.buyBadge:SetJustifyH("LEFT")
+  constrainFontString(row.buyBadge, 14, 1, false)
+  row.buyBadge:Hide()
+
   row.detail = label(row, "", "GameFontDisableSmall")
-  row.detail:SetPoint("LEFT", 402, 0)
-  row.detail:SetPoint("RIGHT", -476, 0)
+  row.detail:SetPoint("LEFT", 378, 0)
+  row.detail:SetPoint("RIGHT", -498, 0)
   row.detail:SetHeight(28)
   row.detail:SetJustifyH("LEFT")
   row.detail:SetTextColor(0.78, 0.80, 0.85)
-  constrainFontString(row.detail, 28, 2, true)
+  constrainFontString(row.detail, 14, 1, false)
 
   row.craftCost = label(row, "")
-  row.craftCost:SetPoint("RIGHT", -378, 0)
-  row.craftCost:SetWidth(92)
+  row.craftCost:SetPoint("RIGHT", -396, 0)
+  row.craftCost:SetWidth(96)
   row.craftCost:SetJustifyH("RIGHT")
 
   row.value = label(row, "")
-  row.value:SetPoint("RIGHT", -280, 0)
-  row.value:SetWidth(94)
+  row.value:SetPoint("RIGHT", -294, 0)
+  row.value:SetWidth(96)
   row.value:SetJustifyH("RIGHT")
 
   row.profit = label(row, "")
-  row.profit:SetPoint("RIGHT", -180, 0)
+  row.profit:SetPoint("RIGHT", -192, 0)
   row.profit:SetWidth(96)
   row.profit:SetJustifyH("RIGHT")
 
   row.roi = label(row, "")
-  row.roi:SetPoint("RIGHT", -126, 0)
-  row.roi:SetWidth(50)
+  row.roi:SetPoint("RIGHT", -130, 0)
+  row.roi:SetWidth(56)
   row.roi:SetJustifyH("RIGHT")
 
   row.ahButton = button(row, T("AH"), 34, 20)
@@ -1073,7 +1105,10 @@ function SPP.UI:CreateAnalysisRow(parent, index)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     local showedItemTooltip = false
     if outputItem then
-      if SPP.VanillaScanner then SPP.VanillaScanner.suppressItemTooltipOnce = true end
+      if SPP.VanillaScanner then
+        SPP.VanillaScanner.suppressItemTooltipOnce = true
+        SPP.VanillaScanner.suppressAnalysisOwner = owner
+      end
       if GameTooltip.SetItemByID then
         local ok = pcall(GameTooltip.SetItemByID, GameTooltip, outputItem)
         showedItemTooltip = ok == true
@@ -1145,6 +1180,9 @@ function SPP.UI:CreateAnalysisRow(parent, index)
     if entry.deEval and entry.deEval.deGross then
       GameTooltip:AddLine(" ")
       GameTooltip:AddDoubleLine(T("Disenchant Value"), formatTooltipCoins(entry.deEval.deGross), 0.72, 0.52, 1, 1, 1, 1)
+      if entry.deEval.deNet then
+        GameTooltip:AddDoubleLine(T("After 5% AH Cut"), formatTooltipCoins(entry.deEval.deNet), 0.72, 0.52, 1, 1, 1, 1)
+      end
       if entry.deEval.deProfit then
         local dp = entry.deEval.deProfit
         local marginText = entry.deEval.deMargin and string.format(" (%s%.0f%%)", dp >= 0 and "+" or "", entry.deEval.deMargin * 100) or ""
@@ -1171,7 +1209,10 @@ function SPP.UI:CreateAnalysisRow(parent, index)
   end
 
   row:SetScript("OnEnter", function(self) showAnalysisTooltip(self) end)
-  row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  row:SetScript("OnLeave", function()
+    if SPP.VanillaScanner then SPP.VanillaScanner.suppressAnalysisOwner = nil end
+    GameTooltip:Hide()
+  end)
   row.professionBtn:SetScript("OnEnter", function(btn)
     if row.entry then
       local myProfs = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions() or {}
@@ -1183,6 +1224,7 @@ function SPP.UI:CreateAnalysisRow(parent, index)
   end)
   row.professionBtn:SetScript("OnLeave", function()
     row.profession:SetTextColor(0.75, 0.82, 0.92)
+    if SPP.VanillaScanner then SPP.VanillaScanner.suppressAnalysisOwner = nil end
     GameTooltip:Hide()
   end)
 
@@ -2443,28 +2485,28 @@ function SPP.UI:Create()
   self.analysisRecipeHeader = label(self.analysisPanel, T("Recipe"), "GameFontNormalSmall")
   self.analysisRecipeHeader:SetPoint("TOPLEFT", 46, -44)
   self.analysisProfHeader = label(self.analysisPanel, T("Profession"), "GameFontNormalSmall")
-  self.analysisProfHeader:SetPoint("TOPLEFT", 280, -44)
+  self.analysisProfHeader:SetPoint("TOPLEFT", 254, -44)
   self.analysisDetailHeader = label(self.analysisPanel, T("Source"), "GameFontNormalSmall")
-  self.analysisDetailHeader:SetPoint("TOPLEFT", 410, -44)
+  self.analysisDetailHeader:SetPoint("TOPLEFT", 386, -44)
   self.analysisCostHeader = label(self.analysisPanel, T("Craft Cost"), "GameFontNormalSmall")
-  self.analysisCostHeader:SetPoint("TOPRIGHT", -398, -44)
-  self.analysisCostHeader:SetSize(92, 16)
+  self.analysisCostHeader:SetPoint("TOPRIGHT", -416, -44)
+  self.analysisCostHeader:SetSize(96, 16)
   self.analysisCostHeader:SetJustifyH("RIGHT")
   self.analysisValueHeader = label(self.analysisPanel, T("AH Net"), "GameFontNormalSmall")
-  self.analysisValueHeader:SetPoint("TOPRIGHT", -300, -44)
-  self.analysisValueHeader:SetSize(94, 16)
+  self.analysisValueHeader:SetPoint("TOPRIGHT", -314, -44)
+  self.analysisValueHeader:SetSize(96, 16)
   self.analysisValueHeader:SetJustifyH("RIGHT")
   self.analysisProfitHeader = label(self.analysisPanel, T("Net Profit"), "GameFontNormalSmall")
-  self.analysisProfitHeader:SetPoint("TOPRIGHT", -200, -44)
+  self.analysisProfitHeader:SetPoint("TOPRIGHT", -212, -44)
   self.analysisProfitHeader:SetSize(96, 16)
   self.analysisProfitHeader:SetJustifyH("RIGHT")
   self.analysisRoiHeader = label(self.analysisPanel, T("ROI"), "GameFontNormalSmall")
-  self.analysisRoiHeader:SetPoint("TOPRIGHT", -146, -44)
-  self.analysisRoiHeader:SetSize(50, 16)
+  self.analysisRoiHeader:SetPoint("TOPRIGHT", -150, -44)
+  self.analysisRoiHeader:SetSize(56, 16)
   self.analysisRoiHeader:SetJustifyH("RIGHT")
   self.analysisActionHeader = label(self.analysisPanel, T("Actions"), "GameFontNormalSmall")
-  self.analysisActionHeader:SetPoint("TOPRIGHT", -28, -44)
-  self.analysisActionHeader:SetSize(90, 16)
+  self.analysisActionHeader:SetPoint("TOPRIGHT", -22, -44)
+  self.analysisActionHeader:SetSize(120, 16)
   self.analysisActionHeader:SetJustifyH("RIGHT")
 
   self.analysisRows = {}
@@ -3353,12 +3395,21 @@ function SPP.UI:UpdateAnalysisRows()
       row.profession:SetText(string.format("%s (%d)", entry.professionDisplay, recipe[SPP.R.LEARN] or 1))
       row.profession:SetTextColor(0.75, 0.82, 0.92)
       if entry.buyInfo and entry.buyInfo.badgeText then
-        if entry.detailText and entry.detailText ~= "" then
-          row.detail:SetText(entry.buyInfo.badgeText .. "\n|cffb8bec9" .. entry.detailText .. "|r")
-        else
-          row.detail:SetText(entry.buyInfo.badgeText)
+        if row.buyBadge then
+          row.buyBadge:SetText(entry.buyInfo.badgeText)
+          row.buyBadge:Show()
         end
+        row.detail:ClearAllPoints()
+        row.detail:SetPoint("BOTTOMLEFT", 378, 2)
+        row.detail:SetPoint("BOTTOMRIGHT", -498, 2)
+        row.detail:SetHeight(13)
+        row.detail:SetText(entry.detailText or "")
       else
+        if row.buyBadge then row.buyBadge:Hide() end
+        row.detail:ClearAllPoints()
+        row.detail:SetPoint("LEFT", 378, 0)
+        row.detail:SetPoint("RIGHT", -498, 0)
+        row.detail:SetHeight(14)
         row.detail:SetText(entry.detailText or "")
       end
       row.craftCost:SetText(formatTooltipCoins(entry.craftCost))
