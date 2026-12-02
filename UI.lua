@@ -803,6 +803,214 @@ function SPP.UI:CreateRecipeRow(parent, index)
   return row
 end
 
+local function formatDeSummaryShort(deEval)
+  local drops = deEval and deEval.eval and deEval.eval.drops
+  if not drops or #drops == 0 then return "" end
+  local parts = {}
+  for i = 1, math.min(2, #drops) do
+    local out = drops[i]
+    local pct = math.floor((out.chance or 0) * 100 + 0.5)
+    local name = SPP.Data:GetItemName(out.itemId)
+    table.insert(parts, string.format("%d%% %s", pct, name))
+  end
+  return table.concat(parts, ", ")
+end
+
+function SPP.UI:CreateAnalysisRow(parent, index)
+  local row = CreateFrame("Button", nil, parent)
+  row:SetHeight(32)
+  row:SetFrameLevel(parent:GetFrameLevel() + 1)
+  row:SetPoint("TOPLEFT", 8, -62 - ((index - 1) * 34))
+  row:SetPoint("TOPRIGHT", -20, -62 - ((index - 1) * 34))
+  row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+  row.background = row:CreateTexture(nil, "BACKGROUND")
+  row.background:SetAllPoints()
+  row.background:SetTexture("Interface\\Buttons\\WHITE8X8")
+  if index % 2 == 0 then
+    row.background:SetVertexColor(0.095, 0.105, 0.12, 0.72)
+  else
+    row.background:SetVertexColor(0.06, 0.068, 0.08, 0.72)
+  end
+
+  row.accent = row:CreateTexture(nil, "ARTWORK")
+  row.accent:SetWidth(3)
+  row.accent:SetPoint("TOPLEFT", 0, -2)
+  row.accent:SetPoint("BOTTOMLEFT", 0, 2)
+  row.accent:SetTexture("Interface\\Buttons\\WHITE8X8")
+  row.accent:SetVertexColor(0.25, 0.9, 0.35, 0.9)
+
+  local iconTex, iconHolder = createFramedIcon(row, 24, "OVERLAY")
+  iconHolder:SetPoint("LEFT", 7, 0)
+  row.icon = iconTex
+
+  row.name = label(row, "")
+  row.name:SetPoint("LEFT", iconHolder, "RIGHT", 7, 0)
+  row.name:SetSize(226, 28)
+  row.name:SetJustifyH("LEFT")
+  constrainFontString(row.name, 28, 1, false)
+
+  row.profession = label(row, "", "GameFontDisableSmall")
+  row.profession:SetPoint("LEFT", 272, 0)
+  row.profession:SetSize(124, 28)
+  row.profession:SetJustifyH("LEFT")
+  row.profession:SetTextColor(0.75, 0.82, 0.92)
+  constrainFontString(row.profession, 28, 1, false)
+
+  row.detail = label(row, "", "GameFontDisableSmall")
+  row.detail:SetPoint("LEFT", 402, 0)
+  row.detail:SetPoint("RIGHT", -476, 0)
+  row.detail:SetHeight(28)
+  row.detail:SetJustifyH("LEFT")
+  row.detail:SetTextColor(0.78, 0.80, 0.85)
+  constrainFontString(row.detail, 28, 1, false)
+
+  row.craftCost = label(row, "")
+  row.craftCost:SetPoint("RIGHT", -378, 0)
+  row.craftCost:SetWidth(92)
+  row.craftCost:SetJustifyH("RIGHT")
+
+  row.value = label(row, "")
+  row.value:SetPoint("RIGHT", -280, 0)
+  row.value:SetWidth(94)
+  row.value:SetJustifyH("RIGHT")
+
+  row.profit = label(row, "")
+  row.profit:SetPoint("RIGHT", -180, 0)
+  row.profit:SetWidth(96)
+  row.profit:SetJustifyH("RIGHT")
+
+  row.roi = label(row, "")
+  row.roi:SetPoint("RIGHT", -126, 0)
+  row.roi:SetWidth(50)
+  row.roi:SetJustifyH("RIGHT")
+
+  row.ahButton = button(row, T("AH"), 34, 20)
+  row.ahButton:SetPoint("RIGHT", -88, 0)
+  row.ahButton:SetScript("OnClick", function()
+    if row.entry and row.entry.recipe and SPP.VanillaScanner and SPP.VanillaScanner.SearchRecipeReagents then
+      local _, message = SPP.VanillaScanner:SearchRecipeReagents(row.entry.recipe)
+      if message then print("|cff75c94fCole:|r " .. message) end
+    end
+  end)
+  row.ahButton:SetScript("OnEnter", function(btn)
+    GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+    GameTooltip:SetText(T("Search Reagents at Auction House"), 1, 1, 1)
+    GameTooltip:AddLine(T("Opens all non-vendor reagents for this recipe in one Auction House list."), 1, 0.82, 0, true)
+    GameTooltip:Show()
+  end)
+  row.ahButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  row.queueButton = button(row, "+", 24, 20)
+  row.queueButton:SetPoint("RIGHT", -62, 0)
+  row.queueButton:SetScript("OnClick", function()
+    if not row.entry or not row.entry.recipe or not SPP.CraftList then return end
+    local recipe = row.entry.recipe
+    local reagents = {}
+    local raw = recipe[SPP.R.REAGENTS] or {}
+    for i = 1, #raw, 2 do
+      table.insert(reagents, { itemId = raw[i], quantity = raw[i + 1], name = SPP.Data:GetItemName(raw[i]) })
+    end
+    local _, message = SPP.CraftList:AddRecipe({
+      spellId = recipe[SPP.R.SPELL],
+      name = SPP.Data:GetRecipeName(recipe),
+      crafts = 1,
+      icon = recipeIcon(recipe),
+      reagents = reagents
+    }, "trade")
+    if message then print("|cff75c94fCole:|r " .. message) end
+  end)
+  row.queueButton:SetScript("OnEnter", function(btn)
+    GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+    GameTooltip:SetText(T("Add to Craft List"), 1, 1, 1)
+    GameTooltip:AddLine(T("Adds 1x of this recipe to your Craft List."), 1, 0.82, 0, true)
+    GameTooltip:Show()
+  end)
+  row.queueButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  row.map = button(row, T("Map"), 58, 20)
+  row.map:SetPoint("RIGHT", -2, 0)
+  row.map:SetScript("OnClick", function()
+    if not row.entry or not row.entry.recipe then return end
+    local ok, message = SPP.Map:OpenRecipeSources(row.entry.recipe, SPP.UI.expansion, SPP.UI.phase, row.map)
+    if message then print("|cff75c94fCole:|r " .. message) end
+  end)
+
+  row:SetScript("OnEnter", function(self)
+    local entry = self.entry
+    if not entry or not entry.recipe then return end
+    local recipe = entry.recipe
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(SPP.Data:GetRecipeName(recipe), 1, 1, 1)
+    local profLabel = SPP.Client and SPP.Client.GetProfessionDisplayName
+      and SPP.Client:GetProfessionDisplayName(entry.profession) or entry.profession
+    GameTooltip:AddDoubleLine(profLabel, T("Skill") .. " " .. tostring(recipe[SPP.R.LEARN] or 1), 0.7, 0.85, 1, 1, 1, 1)
+    if recipe[SPP.R.RECIPE_ITEM] then
+      SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, recipe, {
+        expansion = SPP.UI.expansion,
+        phase = SPP.UI.phase,
+        includeSourceSummary = true,
+        includeCraftCost = false
+      })
+    else
+      local summary = SPP.Data:GetPrimarySourceLabel(recipe, SPP.UI.expansion, SPP.UI.phase)
+        or SPP.Data:GetSourceSummary(recipe, SPP.UI.expansion, SPP.UI.phase)
+      if summary then
+        GameTooltip:AddDoubleLine(T("Source"), summary, 1, 0.82, 0, 0.78, 0.88, 1)
+      end
+    end
+
+    GameTooltip:AddLine(" ")
+    local reagents = recipe[SPP.R.REAGENTS] or {}
+    local priceOpts = entry.priceOptions or buildBrowserPriceOptions(recipe)
+    for i = 1, #reagents, 2 do
+      local itemId, qty = reagents[i], reagents[i + 1]
+      local unit = SPP.Price:GetEffectivePrice(itemId, priceOpts, {}) or SPP.Price:GetUnitPrice(itemId)
+      local rightText = unit
+        and ("x" .. qty .. "  (" .. formatTooltipCoins(unit * qty) .. ")")
+        or ("x" .. qty)
+      GameTooltip:AddDoubleLine(SPP.Data:GetItemName(itemId), rightText, 1, 0.82, 0, 1, 1, 1)
+    end
+
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine(T("Craft Cost"), formatTooltipCoins(entry.craftCost), 1, 0.82, 0, 1, 1, 1)
+    if entry.ahDetails then
+      GameTooltip:AddDoubleLine(T("Auction Value"), formatTooltipCoins(entry.ahDetails.grossRevenue), 1, 0.82, 0, 1, 1, 1)
+      GameTooltip:AddDoubleLine(T("After 5% AH Cut"), formatTooltipCoins(entry.ahDetails.netRevenue), 1, 0.82, 0, 1, 1, 1)
+      local ap = entry.ahDetails.profit
+      local marginText = entry.ahDetails.margin and string.format(" (%s%.0f%%)", ap >= 0 and "+" or "", entry.ahDetails.margin * 100) or ""
+      local r, g, b = ap >= 0 and 0.1 or 1, ap >= 0 and 1 or 0.25, ap >= 0 and 0.1 or 0.25
+      GameTooltip:AddDoubleLine(T("Craft Profit"), formatSignedCoins(ap) .. marginText, 1, 0.82, 0, r, g, b)
+    end
+    if entry.deEval and entry.deEval.deGross then
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddDoubleLine(T("Disenchant Value"), formatTooltipCoins(entry.deEval.deGross), 0.72, 0.52, 1, 1, 1, 1)
+      if entry.deEval.deProfit then
+        local dp = entry.deEval.deProfit
+        local marginText = entry.deEval.deMargin and string.format(" (%s%.0f%%)", dp >= 0 and "+" or "", entry.deEval.deMargin * 100) or ""
+        local r, g, b = dp >= 0 and 0.1 or 1, dp >= 0 and 1 or 0.25, dp >= 0 and 0.1 or 0.25
+        GameTooltip:AddDoubleLine(T("DE Profit"), formatSignedCoins(dp) .. marginText, 0.72, 0.52, 1, r, g, b)
+      end
+      for _, out in ipairs((entry.deEval.eval and entry.deEval.eval.drops) or {}) do
+        local qtyText = out.minQty == out.maxQty and tostring(out.minQty) or (out.minQty .. "-" .. out.maxQty)
+        local leftText = string.format("  %d%% %s (%s)", math.floor(out.chance * 100 + 0.5), SPP.Data:GetItemName(out.itemId), qtyText)
+        local rightText = out.expectedValue and formatTooltipCoins(out.expectedValue) or "|cff888888—|r"
+        GameTooltip:AddDoubleLine(leftText, rightText, 0.82, 0.76, 0.96, 0.9, 0.9, 0.9)
+      end
+    end
+    if entry.crafters and #entry.crafters > 0 then
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(T("Known by: %s", table.concat(entry.crafters, ", ")), 0.45, 1, 0.75, true)
+    end
+    GameTooltip:Show()
+  end)
+  row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  row.map:Hide()
+  row:Hide()
+  return row
+end
+
 function SPP.UI:CreatePlanRow(parent, index)
   local row = CreateFrame("Button", nil, parent)
   row:SetHeight(52)
@@ -1679,12 +1887,18 @@ function SPP.UI:Create()
   close:SetPoint("TOPRIGHT", -6, -6)
 
   -- Navigation tabs + active tab gold indicator + AH actions bar
-  self.planTab = button(frame, T("Planner"), 112, 24)
+  self.planTab = button(frame, T("Planner"), 104, 24)
   self.planTab:SetPoint("TOPLEFT", 18, -56)
-  self.browserTab = button(frame, T("Recipe Library"), 126, 24)
-  self.browserTab:SetPoint("LEFT", self.planTab, "RIGHT", 6, 0)
+  self.browserTab = button(frame, T("Recipe Library"), 118, 24)
+  self.browserTab:SetPoint("LEFT", self.planTab, "RIGHT", 5, 0)
+  self.ahProfitTab = button(frame, T("AH Profit"), 122, 24)
+  self.ahProfitTab:SetPoint("LEFT", self.browserTab, "RIGHT", 5, 0)
+  self.deProfitTab = button(frame, T("DE Profit"), 122, 24)
+  self.deProfitTab:SetPoint("LEFT", self.ahProfitTab, "RIGHT", 5, 0)
   self.planTab:SetScript("OnClick", function() SPP.UI:SetMode("planner") end)
   self.browserTab:SetScript("OnClick", function() SPP.UI:SetMode("browser") end)
+  self.ahProfitTab:SetScript("OnClick", function() SPP.UI:SetMode("ah-profit") end)
+  self.deProfitTab:SetScript("OnClick", function() SPP.UI:SetMode("de-profit") end)
   self.tabIndicator = frame:CreateTexture(nil, "OVERLAY")
   self.tabIndicator:SetHeight(2)
   self.tabIndicator:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -1860,6 +2074,146 @@ function SPP.UI:Create()
   end)
   self.browserCount = label(self.browserPanel, "", "GameFontDisableSmall")
   self.browserCount:SetPoint("BOTTOMLEFT", 12, 8)
+
+  -- Craft Analysis card (shared cleanly by AH Profit & DE Profit tabs)
+  self.analysisPanel = createCard(frame)
+  self.analysisPanel:SetPoint("TOPLEFT", 16, -90)
+  self.analysisPanel:SetPoint("BOTTOMRIGHT", -16, 16)
+  self.analysisPanel:EnableMouseWheel(true)
+  self.analysisPanel:SetScript("OnMouseWheel", function(_, delta)
+    local count = #(self.analysisEntries or {})
+    self.analysisOffset = math.max(0, math.min(math.max(0, count - 13), (self.analysisOffset or 0) - delta * 3))
+    self:UpdateAnalysisRows()
+  end)
+  local analysisTopBg = self.analysisPanel:CreateTexture(nil, "ARTWORK")
+  analysisTopBg:SetPoint("TOPLEFT", 3, -3)
+  analysisTopBg:SetPoint("TOPRIGHT", -3, -3)
+  analysisTopBg:SetHeight(34)
+  analysisTopBg:SetTexture("Interface\\Buttons\\WHITE8X8")
+  applyVerticalGradient(analysisTopBg, 0.14, 0.15, 0.18, 0.98, 0.085, 0.092, 0.112, 0.98)
+  local analysisDivider = self.analysisPanel:CreateTexture(nil, "OVERLAY")
+  analysisDivider:SetPoint("TOPLEFT", 3, -37)
+  analysisDivider:SetPoint("TOPRIGHT", -3, -37)
+  analysisDivider:SetHeight(1)
+  analysisDivider:SetTexture("Interface\\Buttons\\WHITE8X8")
+  analysisDivider:SetVertexColor(0.46, 0.39, 0.23, 0.8)
+
+  self.analysisSearch = searchBox(self.analysisPanel, 178)
+  self.analysisSearch:SetPoint("TOPLEFT", 12, -9)
+  local hookAnalysisSearch = self.analysisSearch.HookScript or self.analysisSearch.SetScript
+  hookAnalysisSearch(self.analysisSearch, "OnTextChanged", function(control)
+    syncSearchBoxPlaceholder(control)
+    self.analysisOffset = 0
+    self:UpdateAnalysis()
+  end)
+  hookAnalysisSearch(self.analysisSearch, "OnEditFocusGained", function(control)
+    syncSearchBoxPlaceholder(control)
+  end)
+  hookAnalysisSearch(self.analysisSearch, "OnEditFocusLost", function(control)
+    syncSearchBoxPlaceholder(control)
+  end)
+  self.analysisSearch:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
+  self.analysisSearch:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
+
+  local hasAnyLearnedProf = next(SPP.Client:GetProfessions() or {}) ~= nil
+  self.analysisScope = self.analysisScope or (hasAnyLearnedProf and "my" or "all")
+  self.analysisKnownOnly = self.analysisKnownOnly == true
+  self.analysisProfitOnly = self.analysisProfitOnly ~= false
+  self.analysisSort = self.analysisSort or "profit"
+  self.analysisOffset = 0
+
+  local function setAnalysisScope(scopeKey)
+    self.analysisScope = scopeKey
+    self.analysisOffset = 0
+    self:UpdateAnalysis()
+  end
+  self.analysisScopeMyBtn = button(self.analysisPanel, T("My Profs"), 86, 22)
+  self.analysisScopeMyBtn:SetPoint("LEFT", self.analysisSearch, "RIGHT", 8, 0)
+  self.analysisScopeMyBtn:SetScript("OnClick", function() setAnalysisScope("my") end)
+  self.analysisScopeCurrBtn = button(self.analysisPanel, T("Current"), 78, 22)
+  self.analysisScopeCurrBtn:SetPoint("LEFT", self.analysisScopeMyBtn, "RIGHT", 4, 0)
+  self.analysisScopeCurrBtn:SetScript("OnClick", function() setAnalysisScope("current") end)
+  self.analysisScopeAllBtn = button(self.analysisPanel, T("All Profs"), 82, 22)
+  self.analysisScopeAllBtn:SetPoint("LEFT", self.analysisScopeCurrBtn, "RIGHT", 4, 0)
+  self.analysisScopeAllBtn:SetScript("OnClick", function() setAnalysisScope("all") end)
+  self.analysisScopeIndicator = self.analysisPanel:CreateTexture(nil, "OVERLAY")
+  self.analysisScopeIndicator:SetHeight(2)
+  self.analysisScopeIndicator:SetTexture("Interface\\Buttons\\WHITE8X8")
+  self.analysisScopeIndicator:SetVertexColor(1, 0.82, 0, 1)
+
+  self.analysisKnownBtn = button(self.analysisPanel, T("Known only"), 98, 22)
+  self.analysisKnownBtn:SetPoint("LEFT", self.analysisScopeAllBtn, "RIGHT", 14, 0)
+  self.analysisKnownBtn:SetScript("OnClick", function()
+    self.analysisKnownOnly = not self.analysisKnownOnly
+    self.analysisOffset = 0
+    self:UpdateAnalysis()
+  end)
+  self.analysisProfitOnlyBtn = button(self.analysisPanel, T("Profit > 0"), 88, 22)
+  self.analysisProfitOnlyBtn:SetPoint("LEFT", self.analysisKnownBtn, "RIGHT", 6, 0)
+  self.analysisProfitOnlyBtn:SetScript("OnClick", function()
+    self.analysisProfitOnly = not self.analysisProfitOnly
+    self.analysisOffset = 0
+    self:UpdateAnalysis()
+  end)
+
+  self.analysisSortButton = button(self.analysisPanel, T("Sort: Profit"), 128, 22)
+  self.analysisSortButton:SetPoint("TOPRIGHT", -12, -9)
+  self.analysisSortButton:SetScript("OnClick", function(control)
+    if self.analysisSort == "profit" then
+      self.analysisSort = "roi"
+      control:SetText(T("Sort: ROI %"))
+    elseif self.analysisSort == "roi" then
+      self.analysisSort = "cost"
+      control:SetText(T("Sort: Cost"))
+    else
+      self.analysisSort = "profit"
+      control:SetText(T("Sort: Profit"))
+    end
+    self.analysisOffset = 0
+    self:UpdateAnalysis()
+  end)
+
+  self.analysisRecipeHeader = label(self.analysisPanel, T("Recipe"), "GameFontNormalSmall")
+  self.analysisRecipeHeader:SetPoint("TOPLEFT", 46, -44)
+  self.analysisProfHeader = label(self.analysisPanel, T("Profession"), "GameFontNormalSmall")
+  self.analysisProfHeader:SetPoint("TOPLEFT", 280, -44)
+  self.analysisDetailHeader = label(self.analysisPanel, T("Source"), "GameFontNormalSmall")
+  self.analysisDetailHeader:SetPoint("TOPLEFT", 410, -44)
+  self.analysisCostHeader = label(self.analysisPanel, T("Craft Cost"), "GameFontNormalSmall")
+  self.analysisCostHeader:SetPoint("TOPRIGHT", -398, -44)
+  self.analysisCostHeader:SetSize(92, 16)
+  self.analysisCostHeader:SetJustifyH("RIGHT")
+  self.analysisValueHeader = label(self.analysisPanel, T("AH Net"), "GameFontNormalSmall")
+  self.analysisValueHeader:SetPoint("TOPRIGHT", -300, -44)
+  self.analysisValueHeader:SetSize(94, 16)
+  self.analysisValueHeader:SetJustifyH("RIGHT")
+  self.analysisProfitHeader = label(self.analysisPanel, T("Net Profit"), "GameFontNormalSmall")
+  self.analysisProfitHeader:SetPoint("TOPRIGHT", -200, -44)
+  self.analysisProfitHeader:SetSize(96, 16)
+  self.analysisProfitHeader:SetJustifyH("RIGHT")
+  self.analysisRoiHeader = label(self.analysisPanel, T("ROI"), "GameFontNormalSmall")
+  self.analysisRoiHeader:SetPoint("TOPRIGHT", -146, -44)
+  self.analysisRoiHeader:SetSize(50, 16)
+  self.analysisRoiHeader:SetJustifyH("RIGHT")
+  self.analysisActionHeader = label(self.analysisPanel, T("Actions"), "GameFontNormalSmall")
+  self.analysisActionHeader:SetPoint("TOPRIGHT", -28, -44)
+  self.analysisActionHeader:SetSize(90, 16)
+  self.analysisActionHeader:SetJustifyH("RIGHT")
+
+  self.analysisRows = {}
+  for i = 1, 13 do self.analysisRows[i] = self:CreateAnalysisRow(self.analysisPanel, i) end
+  self.analysisScrollBar = createSlimScrollBar(self.analysisPanel, -62, 28, function(newOffset)
+    self.analysisOffset = newOffset
+    self:UpdateAnalysisRows()
+  end)
+  self.analysisEmptyState = label(self.analysisPanel, "", "GameFontDisable")
+  self.analysisEmptyState:SetPoint("CENTER", 0, -10)
+  self.analysisEmptyState:SetWidth(540)
+  self.analysisEmptyState:SetJustifyH("CENTER")
+  self.analysisEmptyState:Hide()
+  self.analysisCount = label(self.analysisPanel, "", "GameFontDisableSmall")
+  self.analysisCount:SetPoint("BOTTOMLEFT", 12, 8)
+  self.analysisPanel:Hide()
 
   -- Main Planner 3-Card Layout
   self.planPanel = CreateFrame("Frame", nil, frame)
@@ -2318,17 +2672,27 @@ function SPP.UI:Create()
 end
 
 function SPP.UI:SetMode(mode)
-  self.mode = mode == "browser" and "browser" or "planner"
-  self.browserPanel:SetShown(self.mode == "browser")
-  self.planPanel:SetShown(self.mode == "planner")
-  if self.planTab and self.planTab.LockHighlight then
-    if self.mode == "planner" then self.planTab:LockHighlight() else self.planTab:UnlockHighlight() end
+  if mode ~= "browser" and mode ~= "ah-profit" and mode ~= "de-profit" then
+    mode = "planner"
   end
-  if self.browserTab and self.browserTab.LockHighlight then
-    if self.mode == "browser" then self.browserTab:LockHighlight() else self.browserTab:UnlockHighlight() end
+  self.mode = mode
+  local isAnalysis = mode == "ah-profit" or mode == "de-profit"
+  self.browserPanel:SetShown(mode == "browser")
+  self.planPanel:SetShown(mode == "planner")
+  if self.analysisPanel then self.analysisPanel:SetShown(isAnalysis) end
+  local tabMap = {
+    planner = self.planTab,
+    browser = self.browserTab,
+    ["ah-profit"] = self.ahProfitTab,
+    ["de-profit"] = self.deProfitTab
+  }
+  for key, tabBtn in pairs(tabMap) do
+    if tabBtn and tabBtn.LockHighlight then
+      if key == mode then tabBtn:LockHighlight() else tabBtn:UnlockHighlight() end
+    end
   end
   if self.tabIndicator then
-    local activeTab = self.mode == "browser" and self.browserTab or self.planTab
+    local activeTab = tabMap[mode] or self.planTab
     if activeTab then
       self.tabIndicator:ClearAllPoints()
       self.tabIndicator:SetPoint("TOPLEFT", activeTab, "BOTTOMLEFT", 2, -1)
@@ -2450,6 +2814,307 @@ function SPP.UI:UpdateBrowserRows()
       (self.offset or 0) + 1, math.min(#filtered, (self.offset or 0) + visible), #filtered, profSuffix))
   else
     self.browserCount:SetText(T("%d recipes%s", #filtered, profSuffix))
+  end
+end
+
+function SPP.UI:ComputeProfitAnalysis(analysisMode, options)
+  options = options or {}
+  local isDe = analysisMode == "de-profit"
+  local scope = options.scope or self.analysisScope or "all"
+  local knownOnly = options.knownOnly ~= nil and options.knownOnly or (self.analysisKnownOnly == true)
+  local profitOnly = options.profitOnly ~= nil and options.profitOnly or (self.analysisProfitOnly ~= false)
+  local sortMode = options.sort or self.analysisSort or "profit"
+  local query = (options.query or (self.analysisSearch and self.analysisSearch:GetText()) or ""):lower()
+  local maxExp = options.expansion or self.expansion or 2
+  local maxPhase = options.phase or self.phase or 6
+
+  local targetProfs = {}
+  if scope == "current" then
+    if self.profession and SPP.Data.professions[self.profession] then
+      table.insert(targetProfs, self.profession)
+    end
+  elseif scope == "my" then
+    local myProfs = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions() or {}
+    for profKey in pairs(myProfs) do
+      if SPP.Data.professions[profKey] then table.insert(targetProfs, profKey) end
+    end
+    if #targetProfs == 0 and self.profession and SPP.Data.professions[self.profession] then
+      table.insert(targetProfs, self.profession)
+    end
+  else
+    for _, profKey in ipairs(SPP.Data:GetProfessionNames()) do
+      table.insert(targetProfs, profKey)
+    end
+  end
+  table.sort(targetProfs)
+
+  local available = SPP.Client and SPP.Client.GetAvailableProfessions and SPP.Client:GetAvailableProfessions() or nil
+  local ranks = SPP.Client and SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or nil
+  if available and not next(available) then available = nil end
+
+  local entries = {}
+  local evaluatedCount, profitableCount = 0, 0
+
+  for _, profKey in ipairs(targetProfs) do
+    local profAvail
+    if available then
+      profAvail = {}
+      for k, v in pairs(available) do profAvail[k] = v end
+      profAvail[profKey] = true
+    end
+    local profRank = (ranks and ranks[profKey]) or 375
+    local priceOpts = {
+      maxExpansion = maxExp,
+      maxPhase = maxPhase,
+      availableProfessions = profAvail,
+      professionRanks = ranks,
+      activeProfession = profKey,
+      activeSkill = profRank
+    }
+    local profDisplay = SPP.Client and SPP.Client.GetProfessionDisplayName
+      and SPP.Client:GetProfessionDisplayName(profKey) or profKey
+
+    for _, recipe in ipairs(SPP.Data.professions[profKey] or {}) do
+      if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], maxExp, maxPhase) then
+        local spellId = recipe[SPP.R.SPELL]
+        local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
+          and SPP.Client:GetCharactersKnowingRecipe(spellId) or {}
+        local isKnown = (self.knownRecipes and self.knownRecipes[spellId])
+          or (IsSpellKnown and IsSpellKnown(spellId))
+          or (IsPlayerSpell and IsPlayerSpell(spellId))
+          or (#crafters > 0)
+
+        if not knownOnly or isKnown then
+          local craftCost, value, profit, margin, ahDetails, deEval
+          if isDe then
+            if SPP.Disenchant and SPP.Disenchant.EvaluateRecipe then
+              deEval = SPP.Disenchant:EvaluateRecipe(recipe, priceOpts)
+              if deEval and deEval.craftCost and deEval.deGross and deEval.deProfit then
+                craftCost = deEval.craftCost
+                value = deEval.deGross
+                profit = deEval.deProfit
+                margin = deEval.deMargin
+              end
+            end
+          else
+            local ahProfit, details = SPP.Price:GetRecipeProfit(recipe, priceOpts)
+            if ahProfit and details and details.craftCost and details.netRevenue then
+              craftCost = details.craftCost
+              value = details.netRevenue
+              profit = ahProfit
+              margin = details.margin
+              ahDetails = details
+            end
+          end
+
+          if profit ~= nil and craftCost ~= nil then
+            evaluatedCount = evaluatedCount + 1
+            if profit > 0 then profitableCount = profitableCount + 1 end
+            if not profitOnly or profit > 0 then
+              local detailText = isDe and formatDeSummaryShort(deEval)
+                or SPP.Data:GetSourceSummary(recipe, maxExp, maxPhase)
+              local matchesQuery = query == ""
+              if not matchesQuery then
+                local haystack = (recipe[SPP.R.NAME] .. " " .. SPP.Data:GetRecipeName(recipe) .. " " .. profKey .. " " .. profDisplay .. " " .. detailText):lower()
+                matchesQuery = haystack:find(query, 1, true) ~= nil
+                if not matchesQuery then
+                  local reagents = recipe[SPP.R.REAGENTS] or {}
+                  for i = 1, #reagents, 2 do
+                    if SPP.Data:GetItemName(reagents[i]):lower():find(query, 1, true) then
+                      matchesQuery = true
+                      break
+                    end
+                  end
+                end
+                if not matchesQuery and deEval and deEval.eval and deEval.eval.drops then
+                  for _, out in ipairs(deEval.eval.drops) do
+                    if SPP.Data:GetItemName(out.itemId):lower():find(query, 1, true) then
+                      matchesQuery = true
+                      break
+                    end
+                  end
+                end
+              end
+
+              if matchesQuery then
+                -- Opportunistically attach secondary metric for rich tooltip comparison
+                if isDe and not ahDetails then
+                  local _, details = SPP.Price:GetRecipeProfit(recipe, priceOpts)
+                  ahDetails = details
+                elseif not isDe and not deEval and SPP.Disenchant and SPP.Disenchant.EvaluateRecipe then
+                  deEval = SPP.Disenchant:EvaluateRecipe(recipe, priceOpts)
+                end
+                table.insert(entries, {
+                  recipe = recipe,
+                  profession = profKey,
+                  professionDisplay = profDisplay,
+                  isKnown = isKnown,
+                  crafters = crafters,
+                  craftCost = craftCost,
+                  value = value,
+                  profit = profit,
+                  margin = margin or (craftCost > 0 and (profit / craftCost) or 0),
+                  detailText = detailText,
+                  ahDetails = ahDetails,
+                  deEval = deEval,
+                  priceOptions = priceOpts
+                })
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  if sortMode == "roi" then
+    table.sort(entries, function(a, b)
+      if math.abs((a.margin or 0) - (b.margin or 0)) > 0.0001 then return (a.margin or 0) > (b.margin or 0) end
+      if a.profit ~= b.profit then return a.profit > b.profit end
+      return a.recipe[SPP.R.NAME] < b.recipe[SPP.R.NAME]
+    end)
+  elseif sortMode == "cost" then
+    table.sort(entries, function(a, b)
+      if a.craftCost ~= b.craftCost then return a.craftCost < b.craftCost end
+      if a.profit ~= b.profit then return a.profit > b.profit end
+      return a.recipe[SPP.R.NAME] < b.recipe[SPP.R.NAME]
+    end)
+  else
+    table.sort(entries, function(a, b)
+      if a.profit ~= b.profit then return a.profit > b.profit end
+      if math.abs((a.margin or 0) - (b.margin or 0)) > 0.0001 then return (a.margin or 0) > (b.margin or 0) end
+      return a.recipe[SPP.R.NAME] < b.recipe[SPP.R.NAME]
+    end)
+  end
+
+  return entries, evaluatedCount, profitableCount
+end
+
+function SPP.UI:UpdateAnalysis()
+  if not self.analysisPanel then return end
+  local isDe = self.mode == "de-profit"
+  local scope = self.analysisScope or "my"
+
+  local scopeBtns = {
+    my = self.analysisScopeMyBtn,
+    current = self.analysisScopeCurrBtn,
+    all = self.analysisScopeAllBtn
+  }
+  for key, btn in pairs(scopeBtns) do
+    if btn and btn.LockHighlight then
+      if key == scope then btn:LockHighlight() else btn:UnlockHighlight() end
+    end
+  end
+  if self.analysisScopeIndicator then
+    local activeBtn = scopeBtns[scope] or self.analysisScopeMyBtn
+    if activeBtn then
+      self.analysisScopeIndicator:ClearAllPoints()
+      self.analysisScopeIndicator:SetPoint("TOPLEFT", activeBtn, "BOTTOMLEFT", 2, -1)
+      self.analysisScopeIndicator:SetPoint("TOPRIGHT", activeBtn, "BOTTOMRIGHT", -2, -1)
+      self.analysisScopeIndicator:Show()
+    end
+  end
+  if self.analysisKnownBtn and self.analysisKnownBtn.LockHighlight then
+    if self.analysisKnownOnly then self.analysisKnownBtn:LockHighlight() else self.analysisKnownBtn:UnlockHighlight() end
+  end
+  if self.analysisProfitOnlyBtn and self.analysisProfitOnlyBtn.LockHighlight then
+    if self.analysisProfitOnly then self.analysisProfitOnlyBtn:LockHighlight() else self.analysisProfitOnlyBtn:UnlockHighlight() end
+  end
+  if self.analysisDetailHeader then
+    self.analysisDetailHeader:SetText(isDe and T("DE Reagents") or T("Source"))
+  end
+  if self.analysisValueHeader then
+    self.analysisValueHeader:SetText(isDe and T("DE Value") or T("AH Net"))
+  end
+  if self.analysisProfitHeader then
+    self.analysisProfitHeader:SetText(isDe and T("DE Profit") or T("Net Profit"))
+  end
+
+  local entries, evaluatedCount, profitableCount = self:ComputeProfitAnalysis(self.mode)
+  self.analysisEntries = entries
+  self.analysisEvaluatedCount = evaluatedCount
+  self.analysisProfitableCount = profitableCount
+  self.analysisOffset = math.min(self.analysisOffset or 0, math.max(0, #entries - #(self.analysisRows or {})))
+  self:UpdateAnalysisRows()
+end
+
+function SPP.UI:UpdateAnalysisRows()
+  local entries = self.analysisEntries or {}
+  local rows = self.analysisRows or {}
+  local visible = #rows
+  local isDe = self.mode == "de-profit"
+  for index, row in ipairs(rows) do
+    local entry = entries[(self.analysisOffset or 0) + index]
+    row.entry = entry
+    if not entry then
+      row:Hide()
+    else
+      local recipe = entry.recipe
+      local qty = recipe[SPP.R.OUTPUT_QTY] or 1
+      local qtySuffix = qty > 1 and (" |cffaaaaaa(x" .. qty .. ")|r") or ""
+      row.name:SetText((entry.isKnown and "|cff40e659•|r " or "") .. SPP.Data:GetRecipeName(recipe) .. qtySuffix)
+      row.name:SetTextColor(1, 1, 1)
+      row.icon:SetTexture(recipeIcon(recipe))
+      row.profession:SetText(string.format("%s (%d)", entry.professionDisplay, recipe[SPP.R.LEARN] or 1))
+      row.detail:SetText(entry.detailText or "")
+      row.craftCost:SetText(formatTooltipCoins(entry.craftCost))
+      row.value:SetText(formatTooltipCoins(entry.value))
+      if isDe then
+        row.value:SetTextColor(0.84, 0.72, 1)
+      else
+        row.value:SetTextColor(1, 1, 1)
+      end
+      row.profit:SetText(formatSignedCoins(entry.profit))
+      local roiPct = math.floor((entry.margin or 0) * 100 + 0.5)
+      row.roi:SetText(string.format("%s%d%%", roiPct >= 0 and "+" or "", roiPct))
+      if entry.profit >= 0 then
+        row.profit:SetTextColor(0.2, 1, 0.2)
+        row.roi:SetTextColor(roiPct >= 30 and 1 or 0.45, roiPct >= 30 and 0.85 or 1, roiPct >= 30 and 0.2 or 0.45)
+        if row.accent then
+          if isDe then row.accent:SetVertexColor(0.72, 0.48, 1, 0.92)
+          else row.accent:SetVertexColor(0.2, 0.9, 0.35, 0.92) end
+        end
+      else
+        row.profit:SetTextColor(1, 0.3, 0.25)
+        row.roi:SetTextColor(1, 0.35, 0.3)
+        if row.accent then row.accent:SetVertexColor(0.85, 0.25, 0.25, 0.85) end
+      end
+      if row.ahButton then
+        row.ahButton:SetText(T("AH"))
+        local ids = SPP.VanillaScanner and SPP.VanillaScanner.GetRecipeAuctionReagentIds
+          and SPP.VanillaScanner:GetRecipeAuctionReagentIds(recipe) or {}
+        row.ahButton:SetShown(#ids > 0)
+      end
+      if row.queueButton then row.queueButton:Show() end
+      row.mapSources = SPP.Data:GetMappableSources(recipe, SPP.UI.expansion, SPP.UI.phase)
+      row.map:SetText(#row.mapSources > 1 and T("Sources") or T("Map"))
+      row.map:SetShown(#row.mapSources > 0)
+      row:Show()
+    end
+  end
+  if self.analysisScrollBar then
+    self.analysisScrollBar:Update(self.analysisOffset or 0, visible, #entries)
+  end
+  if self.analysisEmptyState then
+    if #entries > 0 then
+      self.analysisEmptyState:Hide()
+    elseif (self.analysisEvaluatedCount or 0) == 0 then
+      self.analysisEmptyState:SetText(T("No priced crafts yet. Open the Auction House and click Scan Full AH to analyze craft profits."))
+      self.analysisEmptyState:Show()
+    else
+      self.analysisEmptyState:SetText(T("No crafts match the current filters. Try turning off Profit > 0 or switching to All Profs."))
+      self.analysisEmptyState:Show()
+    end
+  end
+  if self.analysisCount then
+    local profSuffix = (self.analysisProfitableCount and self.analysisProfitableCount > 0)
+      and T("  |  %d profitable", self.analysisProfitableCount) or ""
+    if #entries > visible then
+      self.analysisCount:SetText(T("Showing %d-%d of %d crafts%s",
+        (self.analysisOffset or 0) + 1, math.min(#entries, (self.analysisOffset or 0) + visible), #entries, profSuffix))
+    else
+      self.analysisCount:SetText(T("%d crafts%s", #entries, profSuffix))
+    end
   end
 end
 
@@ -2735,6 +3400,8 @@ function SPP.UI:OnFullScanComplete(itemCount, cancelledReason)
   if not cancelledReason and (itemCount or 0) > 0 then
     if self.mode == "browser" then
       self:UpdateBrowser()
+    elseif self.mode == "ah-profit" or self.mode == "de-profit" then
+      self:UpdateAnalysis()
     else
       self:BuildPlan()
     end
@@ -2952,6 +3619,23 @@ function SPP.UI:ApplyLocale()
   if self.langButton then self.langButton:SetText(SPP.Locale:IsRussian() and "RU" or "EN") end
   if self.planTab then self.planTab:SetText(T("Planner")) end
   if self.browserTab then self.browserTab:SetText(T("Recipe Library")) end
+  if self.ahProfitTab then self.ahProfitTab:SetText(T("AH Profit")) end
+  if self.deProfitTab then self.deProfitTab:SetText(T("DE Profit")) end
+  if self.analysisScopeMyBtn then self.analysisScopeMyBtn:SetText(T("My Profs")) end
+  if self.analysisScopeCurrBtn then self.analysisScopeCurrBtn:SetText(T("Current")) end
+  if self.analysisScopeAllBtn then self.analysisScopeAllBtn:SetText(T("All Profs")) end
+  if self.analysisKnownBtn then self.analysisKnownBtn:SetText(T("Known only")) end
+  if self.analysisProfitOnlyBtn then self.analysisProfitOnlyBtn:SetText(T("Profit > 0")) end
+  if self.analysisSortButton then
+    local aSortKey = self.analysisSort == "roi" and "Sort: ROI %"
+      or self.analysisSort == "cost" and "Sort: Cost" or "Sort: Profit"
+    self.analysisSortButton:SetText(T(aSortKey))
+  end
+  if self.analysisRecipeHeader then self.analysisRecipeHeader:SetText(T("Recipe")) end
+  if self.analysisProfHeader then self.analysisProfHeader:SetText(T("Profession")) end
+  if self.analysisCostHeader then self.analysisCostHeader:SetText(T("Craft Cost")) end
+  if self.analysisRoiHeader then self.analysisRoiHeader:SetText(T("ROI")) end
+  if self.analysisActionHeader then self.analysisActionHeader:SetText(T("Actions")) end
   if self.fullScanButton and not (SPP.VanillaScanner and SPP.VanillaScanner:IsScanning()) then
     self.fullScanButton:SetText(T("Scan Full AH"))
   end
@@ -3029,6 +3713,8 @@ function SPP.UI:Refresh()
   self:UpdateMiningNote()
   if self.mode == "browser" then
     self:UpdateBrowser()
+  elseif self.mode == "ah-profit" or self.mode == "de-profit" then
+    self:UpdateAnalysis()
   else
     self:UpdatePlanRows()
     self:UpdateShoppingRows()

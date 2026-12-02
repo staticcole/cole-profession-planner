@@ -604,7 +604,24 @@ local RU = {
   ["Capital city Enchanting trainers or Annora in Uldaman"] = "Учителя наложения чар в столицах или Аннора в Ульдамане",
   ["Quest: Triage (required at 225, level 35+)"] = "Квест «Сортировка» (на навыке 225, уровень 35+)",
   ["Buy Master Cookbook (2g)"] = "Купить книгу «Поваренная книга мастера» (2 з.)",
-  ["Buy Master First Aid - Doctor in the House (5g)"] = "Купить книгу «Первая помощь для мастеров» (5 з.)"
+  ["Buy Master First Aid - Doctor in the House (5g)"] = "Купить книгу «Первая помощь для мастеров» (5 з.)",
+  ["AH Profit"] = "Анализ: Аукцион",
+  ["DE Profit"] = "Анализ: Распыл",
+  ["My Profs"] = "Мои профы",
+  ["Current"] = "Текущая",
+  ["All Profs"] = "Все профы",
+  ["Known only"] = "Только изуч.",
+  ["Profit > 0"] = "Только в +",
+  ["Sort: ROI %"] = "Сорт: ROI %",
+  ["Profession"] = "Профессия",
+  ["DE Reagents"] = "Выход распыла",
+  ["AH Net"] = "Аук (-5%)",
+  ["DE Value"] = "Распыл",
+  ["ROI"] = "ROI",
+  ["No priced crafts yet. Open the Auction House and click Scan Full AH to analyze craft profits."] = "Нет данных о ценах. Откройте аукцион и нажмите «Скан аука» для анализа профита.",
+  ["No crafts match the current filters. Try turning off Profit > 0 or switching to All Profs."] = "Нет крафтов по текущим фильтрам. Попробуйте выключить «Только в +» или выбрать «Все профы».",
+  ["Showing %d-%d of %d crafts%s"] = "Показано %d-%d из %d крафтов%s",
+  ["%d crafts%s"] = "Крафтов: %d%s"
 }
 
 local function detectClientLanguage()
