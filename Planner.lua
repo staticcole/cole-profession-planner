@@ -44,7 +44,7 @@ local function getRecipeVendorRecovery(recipe, expectedCrafts, options)
   return expectedCrafts * (recipe[SPP.R.OUTPUT_QTY] or 1) * sellPrice
 end
 
-local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options, intermediateOutputs)
+local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options, intermediateOutputs, producedStock)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
@@ -76,14 +76,15 @@ local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, invento
   local netVendorDelta = vendorRecovery - vendorClawback
   -- Clamp per-craft net cost at 0 for scoring so a vendor-profitable green recipe cannot exploit 1/chance.
   local scoredCost = trackVendor and math.max(0, total - netVendorDelta) or total
-  -- Intermediate-craft lookahead: credit output items that will be consumed by higher-skill recipes in this route.
+  -- Intermediate-craft lookahead: credit output items up to demandCap cumulative production (never refill 1-by-1 as a consumer drains stock).
   if intermediateOutputs then
     local outputItem = recipe[SPP.R.OUTPUT]
     local demandCap = outputItem and intermediateOutputs[outputItem]
     if demandCap and demandCap > 0 then
-      local currentStock = (craftedStock and craftedStock[outputItem]) or 0
+      local alreadyProduced = (producedStock and producedStock[outputItem])
+        or (craftedStock and craftedStock[outputItem]) or 0
       local produced = expectedCrafts * (recipe[SPP.R.OUTPUT_QTY] or 1)
-      local usefulQty = math.min(produced, math.max(0, demandCap - currentStock))
+      local usefulQty = math.min(produced, math.max(0, demandCap - alreadyProduced))
       if usefulQty > 0 then
         local outPrice = SPP.Price:GetEffectivePrice(outputItem, options, {})
         if outPrice and outPrice > 0 then
@@ -110,8 +111,9 @@ local function mergeShopping(target, source)
   end
 end
 
-local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inventoryStock, options, blockLimit, intermediateOutputs)
+local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inventoryStock, options, blockLimit, intermediateOutputs, producedStock)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
+  local producedTrial = producedStock and SPP.Inventory:Copy(producedStock) or nil
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
   local totalGross, totalScored, totalVendorDelta, expectedCrafts, covered, usedInventory = 0, 0, 0, 0, 0, false
@@ -122,7 +124,7 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
     if chance <= 0 then break end
     local crafts = 1 / chance
     local grossCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta, scoredCost =
-      recipeCostWithStock(recipe, crafts, craftedTrial, inventoryTrial, options, intermediateOutputs)
+      recipeCostWithStock(recipe, crafts, craftedTrial, inventoryTrial, options, intermediateOutputs, producedTrial)
     if not grossCost then return nil, missingItem end
     totalGross = totalGross + grossCost
     totalScored = totalScored + (scoredCost or grossCost)
@@ -134,6 +136,7 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
     mergeShopping(shopping, stepShopping)
     usedInventory = usedInventory or stepUsedInventory
     addRecipeOutput(recipe, crafts, craftedTrial)
+    if producedTrial then addRecipeOutput(recipe, crafts, producedTrial) end
   end
   if covered == 0 then return nil end
   local desired = lastSkill - skill + 1
@@ -703,6 +706,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   local acquisitionByItem = {}
   local skippedMissingItems = {}
   local craftedStock = {}
+  local craftedProduced = {}
   local inventoryStock = SPP.Inventory:Copy(options.inventory)
   local previousRecipe, previousUsedInventory, inventoryApplied = nil, false, false
   local acquiredRecipes, opportunityMap, seasonalMap, usedRecipes = {}, {}, {}, {}
@@ -826,7 +830,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], options.maxExpansion or 2, options.maxPhase or 9)
         and not isProgressionRecipe(recipe) and recipe[SPP.R.LEARN] <= skill then
         local block, missingItem = evaluateRecipeBlock(
-          recipe, skill, blockTargetSkill, craftedStock, inventoryStock, options, stepBlockLimit, intermediateOutputs
+          recipe, skill, blockTargetSkill, craftedStock, inventoryStock, options, stepBlockLimit, intermediateOutputs, craftedProduced
         )
         if block then
             local allowed, acquisitionItem, acquisitionCost, acquisitionKind, recipeItem = getRecipeAccess(
@@ -961,16 +965,20 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     if previousRecipe and best.recipe ~= previousRecipe then
       for _, candidate in ipairs(candidates or {}) do
         if candidate.recipe == previousRecipe then
-          -- Avoid 1-point ping-pong (craft 1 bolt -> craft 1 belt -> craft 1 bolt):
-          -- while the producer recipe is still orange (100% skill-up), finish stacking its output before consuming it.
+          -- Avoid 1-point ping-pong (craft 1 powder/bolt -> craft 1 consumer -> craft 1 powder/bolt):
+          -- finish stacking the producer while it is orange, or if we already bounced back from this consumer at equal/better skill-up chance.
           local prevOutput = previousRecipe[SPP.R.OUTPUT]
           local isImmediateConsumer = false
-          if prevOutput and (craftedStock[prevOutput] or 0) > 0 and SPP.Data:GetSkillupChance(previousRecipe, skill) >= 0.999 then
-            local reagents = best.recipe[SPP.R.REAGENTS] or {}
-            for idx = 1, #reagents, 2 do
-              if reagents[idx] == prevOutput then
-                isImmediateConsumer = true
-                break
+          if prevOutput and (craftedStock[prevOutput] or 0) > 0 then
+            local prevChance = SPP.Data:GetSkillupChance(previousRecipe, skill)
+            local bestChance = SPP.Data:GetSkillupChance(best.recipe, skill)
+            if prevChance >= 0.999 or (usedRecipes[best.recipe] and prevChance >= bestChance - 0.001) then
+              local reagents = best.recipe[SPP.R.REAGENTS] or {}
+              for idx = 1, #reagents, 2 do
+                if reagents[idx] == prevOutput then
+                  isImmediateConsumer = true
+                  break
+                end
               end
             end
           end
@@ -1005,6 +1013,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       usedRecipes[previousRecipe] = true
     end
     craftedStock = best.craftedStock
+    addRecipeOutput(best.recipe, best.expectedCrafts, craftedProduced)
     inventoryStock = best.inventoryStock
     local stepMaterials = {}
     mergeShopping(stepMaterials, best.shopping)

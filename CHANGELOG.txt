@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.58-tbc
+----------
+
+- Fixed 1-point producer/consumer ping-pong in leveling routes (for example, Engineering alternating every single skill point between Heavy Blasting Powder and Crafted Solid Shot across 133-139).
+- Intermediate lookahead now tracks cumulative crafted production instead of refilling stock one craft at a time as a consumer drains it, producing clean contiguous steps with equal or lower total cost.
+
 0.9.57-tbc
 ----------
 
