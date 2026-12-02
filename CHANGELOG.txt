@@ -1,6 +1,15 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.56-tbc
+----------
+
+- Native item tooltips on AH Profit and DE Profit: hovering any craft row now shows the full Blizzard item tooltip (stats, item level, binding) with Cole's craft cost, AH value, and disenchant breakdown cleanly below.
+- Real item icons everywhere: Planner, Recipe Library, AH Profit, DE Profit, Recipe Options, Craft List, and the docked Leveling Guide now prefer the crafted item's icon over generic trade spell icons wherever possible.
+- BoP safety filtering: DE Profit no longer suggests crafting Bind-on-Pickup items for disenchanting unless your current character has Enchanting, that profession, and already knows the recipe; AH Profit always excludes BoP items.
+- Explicit recipe purchase tags: unlearned scroll recipes on AH Profit and DE Profit now clearly highlight that the recipe needs to be bought and display its Auction House (or vendor) price right in the row and tooltip.
+- Click-to-open profession at recipe: clicking a recipe's profession (or row) on AH Profit, DE Profit, or Recipe Library opens that profession window and selects the exact recipe automatically.
+
 0.9.55-tbc
 ----------
 

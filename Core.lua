@@ -441,6 +441,7 @@ addon:SetScript("OnEvent", function(_, event, name)
     end
   elseif event == "TRADE_SKILL_SHOW" then
     SPP.UI:CacheTradeSkillIcons()
+    SPP.UI:TrySelectPendingRecipe("trade")
     local parent = ProfessionsFrame or TradeSkillFrame
     local closeButton = TradeSkillFrameCloseButton or parent and parent.CloseButton
     addProfessionButton(parent, closeButton, "trade")
@@ -453,10 +454,12 @@ addon:SetScript("OnEvent", function(_, event, name)
         SPP.CraftList:PositionProfessionButton(parent, "trade")
         if SPP.Companion then SPP.Companion:Attach(parent, "trade") end
         if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "trade") end
+        SPP.UI:TrySelectPendingRecipe("trade")
       end)
     end
   elseif event == "CRAFT_SHOW" then
     SPP.UI:CacheTradeSkillIcons()
+    SPP.UI:TrySelectPendingRecipe("craft")
     local parent = CraftFrame
     local closeButton = CraftFrameCloseButton or parent and parent.CloseButton
     addProfessionButton(parent, closeButton, "craft")
@@ -469,17 +472,20 @@ addon:SetScript("OnEvent", function(_, event, name)
         SPP.CraftList:PositionProfessionButton(parent, "craft")
         if SPP.Companion then SPP.Companion:Attach(parent, "craft") end
         if SPP.RecipeOverlay then SPP.RecipeOverlay:Attach(parent, "craft") end
+        SPP.UI:TrySelectPendingRecipe("craft")
       end)
     end
   elseif (event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_LIST_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED")
     and (ProfessionsFrame or TradeSkillFrame) then
     SPP.UI:CacheTradeSkillIcons()
+    SPP.UI:TrySelectPendingRecipe("trade")
     SPP.CraftList:AttachProfessionButton(ProfessionsFrame or TradeSkillFrame, "trade")
     SPP.CraftList:UpdateManager()
     if SPP.Companion then SPP.Companion:Update() end
     if SPP.RecipeOverlay then SPP.RecipeOverlay:Update(ProfessionsFrame or TradeSkillFrame, "trade") end
   elseif event == "CRAFT_UPDATE" and CraftFrame then
     SPP.UI:CacheTradeSkillIcons()
+    SPP.UI:TrySelectPendingRecipe("craft")
     SPP.CraftList:AttachProfessionButton(CraftFrame, "craft")
     SPP.CraftList:UpdateManager()
     if SPP.Companion then SPP.Companion:Update() end

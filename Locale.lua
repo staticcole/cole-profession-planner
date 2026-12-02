@@ -621,7 +621,19 @@ local RU = {
   ["No priced crafts yet. Open the Auction House and click Scan Full AH to analyze craft profits."] = "Нет данных о ценах. Откройте аукцион и нажмите «Скан аука» для анализа профита.",
   ["No crafts match the current filters. Try turning off Profit > 0 or switching to All Profs."] = "Нет крафтов по текущим фильтрам. Попробуйте выключить «Только в +» или выбрать «Все профы».",
   ["Showing %d-%d of %d crafts%s"] = "Показано %d-%d из %d крафтов%s",
-  ["%d crafts%s"] = "Крафтов: %d%s"
+  ["%d crafts%s"] = "Крафтов: %d%s",
+  ["Learn recipe (in bags)"] = "Изучить рецепт (в сумках)",
+  ["Buy recipe: AH %s"] = "Купить рецепт: АХ %s",
+  ["Buy recipe: Vendor %s"] = "Купить рецепт: Вендор %s",
+  ["Recipe required (BoP)"] = "Нужен рецепт (перс.)",
+  ["Buy recipe: no AH price"] = "Купить рецепт: нет цены АХ",
+  ["Recipe not learned"] = "Рецепт не изучен",
+  ["Buy on AH: %s"] = "Купить на АХ: %s",
+  ["Buy from Vendor: %s"] = "Купить у вендора: %s",
+  ["Recipe must be purchased / obtained"] = "Рецепт нужно купить или добыть",
+  ["Scroll is in your bags"] = "Свиток уже в сумках",
+  ["Click to open %s at this recipe."] = "Клик — открыть %s на этом рецепте.",
+  ["No recipe selected"] = "Рецепт не выбран"
 }
 
 local function detectClientLanguage()

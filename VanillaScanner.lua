@@ -1130,6 +1130,10 @@ function SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId)
 end
 
 function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
+  if self.suppressItemTooltipOnce then
+    self.suppressItemTooltipOnce = false
+    return
+  end
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
   local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId)

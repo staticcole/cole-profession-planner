@@ -143,6 +143,7 @@ function SPP.Companion:SelectRecipeInWindow(recipe, mode)
         if spellId == targetSpell or name == targetName or name == recipe[SPP.R.NAME] then
           SelectCraft(index)
           if CraftFrame_SetSelection then pcall(CraftFrame_SetSelection, index) end
+          if CraftFrame_Update then pcall(CraftFrame_Update) end
           return true, T("Selected %s", targetName)
         end
       end
@@ -155,6 +156,7 @@ function SPP.Companion:SelectRecipeInWindow(recipe, mode)
         if spellId == targetSpell or name == targetName or name == recipe[SPP.R.NAME] then
           SelectTradeSkill(index)
           if TradeSkillFrame_SetSelection then pcall(TradeSkillFrame_SetSelection, index) end
+          if TradeSkillFrame_Update then pcall(TradeSkillFrame_Update) end
           return true, T("Selected %s", targetName)
         end
       end
@@ -501,7 +503,8 @@ function SPP.Companion:Update()
   end
   local remainingCrafts = self:EstimateRemainingCrafts(step, rank)
   frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
-  local texture = SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]])
+  local texture = (SPP.UI and SPP.UI.GetRecipeIcon and SPP.UI:GetRecipeIcon(recipe))
+    or (SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]]))
     or UNKNOWN_ICON
   frame.icon:SetTexture(texture)
   frame.recipeName:SetText(SPP.Data:GetRecipeName(recipe))

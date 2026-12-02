@@ -106,12 +106,14 @@ end
 
 function SPP.Disenchant:DecodeMeta(deMeta)
   if type(deMeta) ~= "number" or deMeta <= 0 then return nil end
-  local quality = math.floor(deMeta / 10000)
-  local rem = deMeta - quality * 10000
+  local isBop = deMeta >= 100000
+  local base = isBop and (deMeta - 100000) or deMeta
+  local quality = math.floor(base / 10000)
+  local rem = base - quality * 10000
   local isWeapon = math.floor(rem / 1000) == 1
   local itemLevel = rem % 1000
   if quality < 2 or quality > 4 or itemLevel < 5 then return nil end
-  return quality, itemLevel, isWeapon
+  return quality, itemLevel, isWeapon, isBop
 end
 
 function SPP.Disenchant:GetItemMeta(itemIdOrLink)
@@ -120,16 +122,16 @@ function SPP.Disenchant:GetItemMeta(itemIdOrLink)
     or (type(itemIdOrLink) == "string" and tonumber(itemIdOrLink:match("item:(%d+)")))
     or tonumber(itemIdOrLink)
 
-  local name, quality, itemLevel, equipLoc, classID
+  local name, quality, itemLevel, equipLoc, classID, bindType
   local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
   if getInfo then
-    local ok, n, _, q, ilvl, _, _, _, _, eLoc, _, _, cID = pcall(getInfo, itemIdOrLink)
+    local ok, n, _, q, ilvl, _, _, _, _, eLoc, _, _, cID, _, bType = pcall(getInfo, itemIdOrLink)
     if ok and n then
-      name, quality, itemLevel, equipLoc, classID = n, q, ilvl, eLoc, cID
+      name, quality, itemLevel, equipLoc, classID, bindType = n, q, ilvl, eLoc, cID, bType
     elseif itemId and itemId ~= itemIdOrLink then
-      local ok2, n2, _, q2, ilvl2, _, _, _, _, eLoc2, _, _, cID2 = pcall(getInfo, itemId)
+      local ok2, n2, _, q2, ilvl2, _, _, _, _, eLoc2, _, _, cID2, _, bType2 = pcall(getInfo, itemId)
       if ok2 and n2 then
-        name, quality, itemLevel, equipLoc, classID = n2, q2, ilvl2, eLoc2, cID2
+        name, quality, itemLevel, equipLoc, classID, bindType = n2, q2, ilvl2, eLoc2, cID2, bType2
       end
     end
   end
@@ -149,6 +151,8 @@ function SPP.Disenchant:GetItemMeta(itemIdOrLink)
     if ok and type(detailed) == "number" and detailed > 0 then itemLevel = detailed end
   end
 
+  local staticBop = itemId and SPP.Data and SPP.Data.IsItemBop and SPP.Data:IsItemBop(itemId) or false
+
   if quality and itemLevel and (classID == 2 or classID == 4) then
     if quality < 2 or quality > 4 or itemLevel < 5 then return nil end
     if equipLoc and EXCLUDED_EQUIP_LOCS[equipLoc] then return nil end
@@ -157,20 +161,22 @@ function SPP.Disenchant:GetItemMeta(itemIdOrLink)
       name = name or (itemId and SPP.Data:GetItemName(itemId)) or "",
       quality = quality,
       itemLevel = itemLevel,
-      isWeapon = classID == 2
+      isWeapon = classID == 2,
+      isBop = (bindType == 1) or staticBop
     }
   end
 
   -- Fallback to compact exported deMeta in SPP_ITEM_DATA[itemId][4]
   if itemId and SPP_ITEM_DATA and SPP_ITEM_DATA[itemId] and SPP_ITEM_DATA[itemId][4] then
-    local q, ilvl, isWep = self:DecodeMeta(SPP_ITEM_DATA[itemId][4])
+    local q, ilvl, isWep, metaBop = self:DecodeMeta(SPP_ITEM_DATA[itemId][4])
     if q then
       return {
         itemId = itemId,
         name = name or SPP.Data:GetItemName(itemId),
         quality = q,
         itemLevel = ilvl,
-        isWeapon = isWep
+        isWeapon = isWep,
+        isBop = (bindType == 1) or metaBop or staticBop
       }
     end
   end
@@ -317,6 +323,7 @@ function SPP.Disenchant:EvaluateItem(itemIdOrLink, forceForever)
   if not eval then return nil end
   eval.itemId = meta.itemId
   eval.name = meta.name
+  eval.isBop = meta.isBop == true
   return eval
 end
 
