@@ -246,6 +246,235 @@ local DUNGEON_VENDOR_NPCS = {
   [23437] = true  -- Indormi (Hyjal Summit)
 }
 
+-- Authoritative profession skill-cap unlocks (Expert 150-225 special books/trainers,
+-- Artisan 225-300 for all 10 professions, and TBC Master 300-375 for all 10 professions).
+-- Each source uses standard SPP.S indices: { type, npcId, name, npcName, location, mapId, x, y, nil, nil, nil, exp, phase, extra, faction }
+local function rankSource(srcType, npcId, name, location, mapId, x, y, faction, extra, exp)
+  return {
+    [SPP.S.TYPE] = srcType,
+    [SPP.S.NPC_ID] = npcId,
+    [SPP.S.NAME] = name,
+    [SPP.S.NPC_NAME] = name,
+    [SPP.S.LOCATION] = location,
+    [SPP.S.MAP_ID] = mapId,
+    [SPP.S.X] = x,
+    [SPP.S.Y] = y,
+    [SPP.S.EXPANSION] = exp or 1,
+    [SPP.S.PHASE] = 1,
+    [SPP.S.EXTRA] = extra,
+    [SPP.S.FACTION] = faction or 0
+  }
+end
+
+local PROFESSION_RANK_UNLOCKS = {
+  [150] = {
+    cooking = {
+      tier = "Expert",
+      note = "Buy Expert Cookbook (1g)",
+      sources = {
+        rankSource(2, 3955, "Shandrina", "Ashenvale", 1440, 49.5, 67.1, 1, "Expert Cookbook"),
+        rankSource(2, 12033, "Wulan", "Desolace", 1443, 26.2, 69.7, 2, "Expert Cookbook")
+      }
+    },
+    ["first-aid"] = {
+      tier = "Expert",
+      note = "Buy Expert First Aid - Under Wraps (1g)",
+      sources = {
+        rankSource(2, 2805, "Deneb Walker", "Arathi Highlands", 1417, 27.0, 58.8, 1, "Expert First Aid - Under Wraps"),
+        rankSource(2, 13476, "Balai Lok'Wein", "Dustwallow Marsh", 1445, 36.5, 30.4, 2, "Expert First Aid - Under Wraps")
+      }
+    },
+    enchanting = {
+      tier = "Expert",
+      classicOnly = true,
+      sources = {
+        rankSource(1, 11072, "Kitta Firewind", "Elwynn Forest", 1429, 64.9, 70.6, 1),
+        rankSource(1, 11074, "Hgarth", "Stonetalon Mountains", 1442, 49.2, 57.2, 2)
+      }
+    }
+  },
+  [225] = {
+    alchemy = {
+      tier = "Artisan",
+      sources = {
+        rankSource(1, 7948, "Kylanna Windwhisper", "Feralas", 1444, 32.6, 43.8, 1),
+        rankSource(1, 1386, "Rogvar", "Swamp of Sorrows", 1435, 48.4, 55.7, 2)
+      }
+    },
+    blacksmithing = {
+      tier = "Artisan",
+      sources = {
+        rankSource(1, 2836, "Brikk Keencraft", "Stranglethorn Vale", 1434, 29.0, 75.6, 0)
+      }
+    },
+    cooking = {
+      tier = "Artisan",
+      note = "Quest: Clamlette Surprise (12x Giant Egg, 10x Zesty Clam Meat, 20x Alterac Swiss)",
+      sources = {
+        rankSource(4, 8125, "Dirge Quikcleave", "Tanaris", 1446, 52.6, 28.1, 0, "Quest: Clamlette Surprise")
+      }
+    },
+    enchanting = {
+      tier = "Artisan",
+      note = "Inside Uldaman dungeon (near the scorpion room)",
+      tbcNote = "Capital city Enchanting trainers or Annora in Uldaman",
+      sources = {
+        rankSource(1, 11073, "Annora", "Uldaman", 230, nil, nil, 0)
+      }
+    },
+    engineering = {
+      tier = "Artisan",
+      sources = {
+        rankSource(1, 8736, "Buzzek Bracketswing", "Tanaris", 1446, 52.3, 27.7, 0)
+      }
+    },
+    ["first-aid"] = {
+      tier = "Artisan",
+      note = "Quest: Triage (required at 225, level 35+)",
+      sources = {
+        rankSource(4, 12939, "Doctor Gustaf VanHowzen", "Dustwallow Marsh", 1445, 67.8, 49.0, 1, "Quest: Triage"),
+        rankSource(4, 12920, "Doctor Gregory Victor", "Arathi Highlands", 1417, 73.4, 36.9, 2, "Quest: Triage")
+      }
+    },
+    jewelcrafting = {
+      tier = "Artisan",
+      sources = {
+        rankSource(1, 19778, "Farii", "The Exodar", 1947, 45.0, 24.0, 1, nil, 2),
+        rankSource(1, 19775, "Kalinda", "Silvermoon City", 1954, 90.5, 74.1, 2, nil, 2)
+      }
+    },
+    leatherworking = {
+      tier = "Artisan",
+      sources = {
+        rankSource(1, 11097, "Drakk Stonehand", "The Hinterlands", 1425, 13.4, 43.4, 1),
+        rankSource(1, 11098, "Hahrana Ironhide", "Feralas", 1444, 74.4, 43.1, 2)
+      }
+    },
+    mining = {
+      tier = "Artisan",
+      sources = {
+        rankSource(1, 4254, "Geofram Bouldertoe", "Ironforge", 1455, 50.3, 26.0, 1),
+        rankSource(1, 3357, "Makaru", "Orgrimmar", 1454, 73.1, 26.5, 2)
+      }
+    },
+    tailoring = {
+      tier = "Artisan",
+      sources = {
+        rankSource(1, 11052, "Timothy Worthington", "Dustwallow Marsh", 1445, 66.2, 51.7, 1),
+        rankSource(1, 2399, "Daryl Stack", "Hillsbrad Foothills", 1424, 63.7, 20.8, 2)
+      }
+    }
+  },
+  [300] = {
+    alchemy = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 18802, "Alchemist Gribble", "Hellfire Peninsula", 1944, 53.8, 65.8, 1, nil, 2),
+        rankSource(1, 16588, "Apothecary Antonivich", "Hellfire Peninsula", 1944, 52.4, 36.5, 2, nil, 2),
+        rankSource(1, 19052, "Lorokeem", "Shattrath City", 1955, 45.4, 19.5, 0, nil, 2)
+      }
+    },
+    blacksmithing = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 16823, "Humphry", "Hellfire Peninsula", 1944, 56.8, 63.8, 1, nil, 2),
+        rankSource(1, 16583, "Rohok", "Hellfire Peninsula", 1944, 53.2, 38.2, 2, nil, 2)
+      }
+    },
+    cooking = {
+      tier = "Master",
+      note = "Buy Master Cookbook (2g)",
+      sources = {
+        rankSource(2, 18987, "Gaston", "Hellfire Peninsula", 1944, 54.1, 63.5, 1, "Master Cookbook", 2),
+        rankSource(2, 18988, "Baxter", "Hellfire Peninsula", 1944, 56.8, 37.5, 2, "Master Cookbook", 2)
+      }
+    },
+    enchanting = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 18773, "Johan Barnes", "Hellfire Peninsula", 1944, 53.7, 66.1, 1, nil, 2),
+        rankSource(1, 18753, "Felannia", "Hellfire Peninsula", 1944, 52.3, 36.1, 2, nil, 2),
+        rankSource(1, 19252, "High Enchanter Bardolan", "Shattrath City", 1955, 43.2, 92.2, 0, nil, 2)
+      }
+    },
+    engineering = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 18775, "Lebowski", "Hellfire Peninsula", 1944, 55.7, 65.5, 1, nil, 2),
+        rankSource(1, 18752, "Zebig", "Hellfire Peninsula", 1944, 54.8, 38.5, 2, nil, 2)
+      }
+    },
+    ["first-aid"] = {
+      tier = "Master",
+      note = "Buy Master First Aid - Doctor in the House (5g)",
+      sources = {
+        rankSource(2, 18990, "Burko", "Hellfire Peninsula", 1944, 22.3, 39.4, 1, "Master First Aid - Doctor in the House", 2),
+        rankSource(2, 18991, "Aresella", "Hellfire Peninsula", 1944, 26.2, 62.1, 2, "Master First Aid - Doctor in the House", 2)
+      }
+    },
+    jewelcrafting = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 18774, "Tatiana", "Hellfire Peninsula", 1944, 54.6, 63.6, 1, nil, 2),
+        rankSource(1, 18751, "Kalaen", "Hellfire Peninsula", 1944, 56.8, 37.7, 2, nil, 2)
+      }
+    },
+    leatherworking = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 18771, "Brumman", "Hellfire Peninsula", 1944, 54.1, 64.0, 1, nil, 2),
+        rankSource(1, 18754, "Barim Spilthoof", "Hellfire Peninsula", 1944, 56.2, 38.6, 2, nil, 2),
+        rankSource(1, 19187, "Darmari", "Shattrath City", 1955, 66.8, 67.1, 0, nil, 2)
+      }
+    },
+    mining = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 18779, "Hurnak Grimmord", "Hellfire Peninsula", 1944, 56.7, 63.8, 1, nil, 2),
+        rankSource(1, 18747, "Krugosh", "Hellfire Peninsula", 1944, 55.5, 37.6, 2, nil, 2)
+      }
+    },
+    tailoring = {
+      tier = "Master",
+      sources = {
+        rankSource(1, 18772, "Hama", "Hellfire Peninsula", 1944, 54.1, 63.6, 1, nil, 2),
+        rankSource(1, 18749, "Dalinna", "Hellfire Peninsula", 1944, 56.6, 37.1, 2, nil, 2)
+      }
+    }
+  }
+}
+
+function SPP.Data:GetProfessionRankUnlock(profession, cap, maxExpansion)
+  if not profession or not cap then return nil end
+  maxExpansion = maxExpansion or 2
+  if cap >= 300 and maxExpansion < 2 then return nil end
+  local byCap = PROFESSION_RANK_UNLOCKS[cap]
+  local entry = byCap and byCap[profession] or nil
+  if not entry then return nil end
+  if entry.classicOnly and maxExpansion >= 2 then return nil end
+  local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
+  local sources = {}
+  for _, source in ipairs(entry.sources or {}) do
+    local fCode = source[SPP.S.FACTION] or 0
+    local matches = fCode == 0
+      or not faction
+      or (fCode == 1 and faction == "Alliance")
+      or (fCode == 2 and faction == "Horde")
+    if matches and (source[SPP.S.EXPANSION] or 1) <= maxExpansion then
+      table.insert(sources, source)
+    end
+  end
+  if #sources == 0 then return nil end
+  return {
+    profession = profession,
+    tier = entry.tier,
+    cap = cap,
+    nextCap = cap + 75,
+    note = (maxExpansion >= 2 and entry.tbcNote) or entry.note,
+    sources = sources
+  }
+end
+
 function SPP.Data:IsCooldownRecipe(recipe)
   if not recipe then return false end
   local spellId = recipe[SPP.R.SPELL]

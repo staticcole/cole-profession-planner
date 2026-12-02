@@ -586,7 +586,25 @@ local RU = {
   ["No trainer recipe at skill %d — enable Vendor trips (e.g. %s)."] = "На навыке %d нет рецептов у тренера — включите «Поездки к вендорам» (напр. %s).",
   ["No trainer recipe at skill %d — enable Vendor trips."] = "На навыке %d нет рецептов у тренера — включите «Поездки к вендорам».",
   ["No trainer recipe at skill %d — scan the Auction House for recipe scrolls (e.g. %s)."] = "На навыке %d нет рецептов у тренера — просканируйте аукцион на свитки (напр. %s).",
-  ["No trainer recipe at skill %d — scan the Auction House for recipe scrolls."] = "На навыке %d нет рецептов у тренера — просканируйте аукцион на свитки."
+  ["No trainer recipe at skill %d — scan the Auction House for recipe scrolls."] = "На навыке %d нет рецептов у тренера — просканируйте аукцион на свитки.",
+  ["Expert"] = "Умелец",
+  ["Artisan"] = "Искусник",
+  ["Master"] = "Мастер",
+  ["Unlock %s (%d-%d)"] = "Изучить: %s (%d–%d)",
+  ["Unlock %s: %s (%d-%d)"] = "Изучить: %s — %s (%d–%d)",
+  ["Required to raise %s above skill %d."] = "Требуется, чтобы поднять «%s» выше %d.",
+  ["Click to open map / set TomTom waypoint."] = "Нажмите, чтобы открыть карту / поставить метку TomTom.",
+  ["Train higher profession cap before continuing"] = "Откройте следующий ранг профессии у учителя",
+  ["Show on map"] = "На карте",
+  ["trainer"] = "учитель",
+  ["Buy Expert Cookbook (1g)"] = "Купить книгу «Поваренная книга умельца» (1 з.)",
+  ["Buy Expert First Aid - Under Wraps (1g)"] = "Купить книгу «Первая помощь для умельцев» (1 з.)",
+  ["Quest: Clamlette Surprise (12x Giant Egg, 10x Zesty Clam Meat, 20x Alterac Swiss)"] = "Квест «Моллюски с сюрпризом» (12 Гигантское яйцо, 10 Пикантное мясо моллюска, 20 Альтеракский сыр)",
+  ["Inside Uldaman dungeon (near the scorpion room)"] = "Внутри подземелья Ульдаман (рядом с комнатой скорпионов)",
+  ["Capital city Enchanting trainers or Annora in Uldaman"] = "Учителя наложения чар в столицах или Аннора в Ульдамане",
+  ["Quest: Triage (required at 225, level 35+)"] = "Квест «Сортировка» (на навыке 225, уровень 35+)",
+  ["Buy Master Cookbook (2g)"] = "Купить книгу «Поваренная книга мастера» (2 з.)",
+  ["Buy Master First Aid - Doctor in the House (5g)"] = "Купить книгу «Первая помощь для мастеров» (5 з.)"
 }
 
 local function detectClientLanguage()

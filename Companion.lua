@@ -83,7 +83,7 @@ function SPP.Companion:GetPlanForProfession(profession)
   return nil
 end
 
-function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts)
+function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts, maxRank)
   if not plan or not plan.steps or #plan.steps == 0 then return nil, nil, nil end
   bagCounts = bagCounts or {}
   local skill = currentSkill or plan.fromSkill or 1
@@ -91,7 +91,12 @@ function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts)
     return nil, #plan.steps, nil, true
   end
   for index, step in ipairs(plan.steps) do
-    if step.mandatory then
+    if step.rankUnlock then
+      local cap = step.unlockCap or step.fromSkill or 0
+      if skill >= cap and (maxRank == nil or maxRank <= cap) then
+        return step, index, plan.steps[index + 1], false
+      end
+    elseif step.mandatory then
       local output = step.recipe and step.recipe[SPP.R.OUTPUT]
       local alreadyOwned = output and (bagCounts[output] or 0) >= 1
       local stillNeeded = not alreadyOwned and ((step.skillGain or 0) == 0 and skill <= (step.fromSkill or 0)
@@ -254,6 +259,22 @@ function SPP.Companion:CreateFrame(parent)
     local recipe = frame.activeRecipe
     local step = frame.activeStep
     if not recipe or not GameTooltip then return end
+    if step and step.rankUnlock and step.unlockInfo then
+      local unlock = step.unlockInfo
+      local profName = SPP.Client and SPP.Client.GetProfessionDisplayName
+        and SPP.Client:GetProfessionDisplayName(unlock.profession) or unlock.profession
+      GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+      GameTooltip:SetText(T("Unlock %s: %s (%d-%d)", T(unlock.tier), profName, unlock.cap, unlock.nextCap), 1, 0.85, 0.25)
+      if unlock.note and unlock.note ~= "" then
+        GameTooltip:AddLine(T(unlock.note), 1, 0.82, 0.2, true)
+      end
+      for _, source in ipairs(unlock.sources or {}) do
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(SPP.Data:GetSourceText(source, false), 0.8, 0.9, 1, true)
+      end
+      GameTooltip:Show()
+      return
+    end
     local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
     local exp = (SPP.UI and SPP.UI.expansion) or (client and client.expansion) or 2
     local phase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6
@@ -317,6 +338,17 @@ function SPP.Companion:CreateFrame(parent)
   frame.selectButton = button(frame, T("Select recipe"), 118, 22)
   frame.selectButton:SetPoint("BOTTOMLEFT", 14, 14)
   frame.selectButton:SetScript("OnClick", function()
+    if frame.selectMode == "rank-unlock" and frame.activeStep and frame.activeStep.unlockInfo and SPP.Map then
+      local sources = frame.activeStep.unlockInfo.sources or {}
+      local ok, message
+      if #sources > 1 and SPP.Map.OpenSourcePicker then
+        ok, message = SPP.Map:OpenSourcePicker(frame.activeRecipe, sources, frame.selectButton)
+      elseif sources[1] and SPP.Map.OpenSource then
+        ok, message = SPP.Map:OpenSource(sources[1])
+      end
+      if message then print("|cff75c94fCole:|r " .. message) end
+      return
+    end
     if frame.selectMode == "sources" and frame.activeRecipe then
       if SPP.UI and SPP.UI.ShowRecipeOptions then
         SPP.UI:ShowRecipeOptions(frame.activeRecipe)
@@ -394,7 +426,7 @@ function SPP.Companion:Update()
   end
 
   local bagCounts = SPP.Inventory:GetBagCounts()
-  local step, stepIndex, nextStep, completed = self:GetActiveStep(plan, rank, bagCounts)
+  local step, stepIndex, nextStep, completed = self:GetActiveStep(plan, rank, bagCounts, maxRank)
   if completed or not step then
     frame.activeRecipe = nil
     frame.activeStep = nil
@@ -415,6 +447,37 @@ function SPP.Companion:Update()
   local recipe = step.recipe
   frame.activeRecipe = recipe
   frame.activeStep = step
+  if step.rankUnlock and step.unlockInfo then
+    local unlock = step.unlockInfo
+    local first = unlock.sources and unlock.sources[1]
+    local where = ""
+    if first then
+      local npc = first[SPP.S.NPC_NAME] or first[SPP.S.NAME] or ""
+      local loc = first[SPP.S.LOCATION] or ""
+      local coords = (first[SPP.S.X] and first[SPP.S.Y])
+        and string.format(" (%.1f, %.1f)", first[SPP.S.X], first[SPP.S.Y]) or ""
+      where = npc ~= "" and loc ~= "" and (npc .. " — " .. loc .. coords) or (npc .. loc .. coords)
+    end
+    frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
+    frame.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+    frame.recipeName:SetText(T("Unlock %s (%d-%d)", T(unlock.tier), unlock.cap, unlock.nextCap))
+    frame.stepMeta:SetText(where)
+    frame.actionNote:SetTextColor(1, 0.85, 0.25)
+    frame.actionNote:SetText(unlock.note and T(unlock.note) or T("Train higher profession cap before continuing"))
+    for _, row in ipairs(frame.reagentRows) do row:Hide() end
+    if nextStep and nextStep.recipe then
+      frame.nextStep:SetText(T("Next (%d-%d): %s",
+        nextStep.fromSkill or 0, nextStep.toSkill or 0,
+        nextStep.gathering and T("Mine ore veins") or SPP.Data:GetRecipeName(nextStep.recipe)))
+    else
+      frame.nextStep:SetText(T("Final step of the planned route."))
+    end
+    frame.selectMode = "rank-unlock"
+    frame.selectButton:SetText(T("Show on map"))
+    frame.selectButton:SetEnabled(first ~= nil)
+    frame:Show()
+    return true
+  end
   if step.gathering then
     frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
     frame.icon:SetTexture("Interface\\Icons\\Trade_Mining")
@@ -493,9 +556,12 @@ function SPP.Companion:Update()
   end
 
   if nextStep and nextStep.recipe then
+    local nextLabel = nextStep.rankUnlock and nextStep.unlockInfo
+      and T("Unlock %s (%d-%d)", T(nextStep.unlockInfo.tier), nextStep.unlockInfo.cap, nextStep.unlockInfo.nextCap)
+      or nextStep.gathering and T("Mine ore veins")
+      or SPP.Data:GetRecipeName(nextStep.recipe)
     frame.nextStep:SetText(T("Next (%d-%d): %s",
-      nextStep.fromSkill or 0, nextStep.toSkill or 0,
-      nextStep.gathering and T("Mine ore veins") or SPP.Data:GetRecipeName(nextStep.recipe)))
+      nextStep.fromSkill or 0, nextStep.toSkill or 0, nextLabel))
   else
     frame.nextStep:SetText(T("Final step of the planned route."))
   end
