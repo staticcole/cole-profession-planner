@@ -50,28 +50,84 @@ local function spellIdFromLink(link)
   return link and tonumber(link:match("enchant:(%d+)") or link:match("spell:(%d+)")) or nil
 end
 
+local function isValidIcon(texture)
+  if not texture or texture == "" or texture == 0 or texture == 134400 then return false end
+  if type(texture) == "string" then
+    local lowered = texture:lower()
+    if lowered:find("inv_misc_questionmark", 1, true) then return false end
+  end
+  return true
+end
+
+local function itemIconLookup(itemId)
+  if not itemId then return nil end
+  if C_Item and C_Item.GetItemIconByID then
+    local ok, tex = pcall(C_Item.GetItemIconByID, itemId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  if GetItemIcon then
+    local ok, tex = pcall(GetItemIcon, itemId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  if C_Item and C_Item.GetItemInfoInstant then
+    local ok, _, _, _, _, tex = pcall(C_Item.GetItemInfoInstant, itemId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  if GetItemInfoInstant then
+    local ok, _, _, _, _, tex = pcall(GetItemInfoInstant, itemId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  if C_Item and C_Item.GetItemInfo then
+    local ok, _, _, _, _, _, _, _, _, _, tex = pcall(C_Item.GetItemInfo, itemId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  if GetItemInfo then
+    local ok, _, _, _, _, _, _, _, _, _, tex = pcall(GetItemInfo, itemId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  return nil
+end
+
 local function recipeIcon(recipe)
   if not recipe then return "Interface\\Icons\\INV_Misc_Note_01" end
-  local spellId = recipe[SPP.R.SPELL]
-  local texture = SPP.UI.recipeIcons[spellId] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]]
-  if texture then return texture end
-  if C_Spell and C_Spell.GetSpellTexture then texture = C_Spell.GetSpellTexture(spellId) end
-  if not texture and spellId and GetSpellTexture then texture = GetSpellTexture(spellId) end
-  if not texture and spellId and GetSpellInfo then texture = select(3, GetSpellInfo(spellId)) end
   local output = recipe[SPP.R.OUTPUT]
-  if not texture and output and C_Item and C_Item.GetItemIconByID then texture = C_Item.GetItemIconByID(output) end
-  if not texture and output and GetItemIcon then texture = GetItemIcon(output) end
+  local texture = itemIconLookup(output)
+  if texture then return texture end
+
+  local spellId = recipe[SPP.R.SPELL]
+  local cached = SPP.UI.recipeIcons[spellId] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]]
+  if isValidIcon(cached) then return cached end
+
+  if spellId and C_Spell and C_Spell.GetSpellTexture then
+    local ok, tex = pcall(C_Spell.GetSpellTexture, spellId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  if spellId and GetSpellTexture then
+    local ok, tex = pcall(GetSpellTexture, spellId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+  if spellId and GetSpellInfo then
+    local ok, _, _, tex = pcall(GetSpellInfo, spellId)
+    if ok and isValidIcon(tex) then return tex end
+  end
+
   local recipeItem = recipe[SPP.R.RECIPE_ITEM]
-  if not texture and recipeItem and C_Item and C_Item.GetItemIconByID then texture = C_Item.GetItemIconByID(recipeItem) end
-  if not texture and recipeItem and GetItemIcon then texture = GetItemIcon(recipeItem) end
-  return texture or PROFESSION_ICONS[recipe[SPP.R.PROFESSION]] or "Interface\\Icons\\INV_Misc_Note_01"
+  texture = itemIconLookup(recipeItem)
+  if texture then return texture end
+
+  return PROFESSION_ICONS[recipe[SPP.R.PROFESSION]] or "Interface\\Icons\\INV_Misc_Note_01"
 end
 
 local function itemTexture(itemId)
-  local texture
-  if itemId and C_Item and C_Item.GetItemIconByID then texture = C_Item.GetItemIconByID(itemId) end
-  if not texture and itemId and GetItemIcon then texture = GetItemIcon(itemId) end
-  return texture or "Interface\\Icons\\INV_Misc_Bag_10"
+  return itemIconLookup(itemId) or "Interface\\Icons\\INV_Misc_Bag_10"
+end
+
+function SPP.UI:GetRecipeIcon(recipe)
+  return recipeIcon(recipe)
+end
+
+function SPP.UI:GetItemIcon(itemId)
+  return itemTexture(itemId)
 end
 
 local function formatQuantity(quantity)
@@ -732,6 +788,12 @@ function SPP.UI:CreateRecipeRow(parent, index)
     if message then print("|cff75c94fCole:|r " .. message) end
   end)
 
+  row:SetScript("OnClick", function(self)
+    if not self.recipe then return end
+    local ok, message = SPP.UI:OpenProfessionRecipe(self.recipe)
+    if not ok and message then print("|cff75c94fCole:|r " .. message) end
+  end)
+
   row:SetScript("OnEnter", function(self)
     if not self.recipe then return end
     local recipe = self.recipe
@@ -816,6 +878,63 @@ local function formatDeSummaryShort(deEval)
   return table.concat(parts, ", ")
 end
 
+local function getAnalysisRecipeBuyInfo(recipe, isKnown, maxExp, maxPhase)
+  if not recipe or isKnown then return nil end
+  local recipeItem = recipe[SPP.R.RECIPE_ITEM]
+  if not recipeItem then return nil end
+
+  local ownedCount = 0
+  local getCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+  if getCount then
+    local ok, count = pcall(getCount, recipeItem, true)
+    if ok and type(count) == "number" then ownedCount = count end
+  end
+  if ownedCount > 0 then
+    return {
+      needsBuy = false,
+      inBags = true,
+      recipeItem = recipeItem,
+      badgeText = "|cff75c94f" .. T("Learn recipe (in bags)") .. "|r"
+    }
+  end
+
+  local ahPrice
+  if SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    ahPrice = SPP.VanillaScanner:GetStoredPrice(recipeItem)
+  end
+  if not ahPrice and SPP.Price and SPP.Price.GetAuctionPrice then
+    ahPrice = SPP.Price:GetAuctionPrice(recipeItem)
+  end
+  local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(recipeItem) or nil
+  local vendorPrice
+  if vendorBase and vendorBase > 0 then
+    vendorPrice = (SPP.Data.GetDiscountedVendorPrice and select(1, SPP.Data:GetDiscountedVendorPrice(recipeItem)))
+      or vendorBase
+  end
+  local isBopRecipe = SPP.Data and SPP.Data.IsItemBop and SPP.Data:IsItemBop(recipeItem) or false
+
+  local badgeText
+  if ahPrice and ahPrice > 0 then
+    badgeText = "|cffffb84d" .. T("Buy recipe: AH %s", formatTooltipCoins(ahPrice)) .. "|r"
+  elseif vendorPrice and vendorPrice > 0 then
+    badgeText = "|cffffb84d" .. T("Buy recipe: Vendor %s", formatTooltipCoins(vendorPrice)) .. "|r"
+  elseif isBopRecipe then
+    badgeText = "|cffff9944" .. T("Recipe required (BoP)") .. "|r"
+  else
+    badgeText = "|cffff9944" .. T("Buy recipe: no AH price") .. "|r"
+  end
+
+  return {
+    needsBuy = true,
+    inBags = false,
+    recipeItem = recipeItem,
+    ahPrice = ahPrice,
+    vendorPrice = vendorPrice,
+    isBopRecipe = isBopRecipe,
+    badgeText = badgeText
+  }
+end
+
 function SPP.UI:CreateAnalysisRow(parent, index)
   local row = CreateFrame("Button", nil, parent)
   row:SetHeight(32)
@@ -850,9 +969,11 @@ function SPP.UI:CreateAnalysisRow(parent, index)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 28, 1, false)
 
-  row.profession = label(row, "", "GameFontDisableSmall")
-  row.profession:SetPoint("LEFT", 272, 0)
-  row.profession:SetSize(124, 28)
+  row.professionBtn = CreateFrame("Button", nil, row)
+  row.professionBtn:SetPoint("LEFT", 272, 0)
+  row.professionBtn:SetSize(124, 28)
+  row.profession = label(row.professionBtn, "", "GameFontDisableSmall")
+  row.profession:SetAllPoints()
   row.profession:SetJustifyH("LEFT")
   row.profession:SetTextColor(0.75, 0.82, 0.92)
   constrainFontString(row.profession, 28, 1, false)
@@ -863,7 +984,7 @@ function SPP.UI:CreateAnalysisRow(parent, index)
   row.detail:SetHeight(28)
   row.detail:SetJustifyH("LEFT")
   row.detail:SetTextColor(0.78, 0.80, 0.85)
-  constrainFontString(row.detail, 28, 1, false)
+  constrainFontString(row.detail, 28, 2, true)
 
   row.craftCost = label(row, "")
   row.craftCost:SetPoint("RIGHT", -378, 0)
@@ -936,15 +1057,54 @@ function SPP.UI:CreateAnalysisRow(parent, index)
     if message then print("|cff75c94fCole:|r " .. message) end
   end)
 
-  row:SetScript("OnEnter", function(self)
-    local entry = self.entry
+  local function openRowProfession()
+    if not row.entry or not row.entry.recipe then return end
+    local ok, message = SPP.UI:OpenProfessionRecipe(row.entry.recipe)
+    if not ok and message then print("|cff75c94fCole:|r " .. message) end
+  end
+  row:SetScript("OnClick", openRowProfession)
+  row.professionBtn:SetScript("OnClick", openRowProfession)
+
+  local function showAnalysisTooltip(owner)
+    local entry = row.entry
     if not entry or not entry.recipe then return end
     local recipe = entry.recipe
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(SPP.Data:GetRecipeName(recipe), 1, 1, 1)
+    local outputItem = recipe[SPP.R.OUTPUT]
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    local showedItemTooltip = false
+    if outputItem then
+      if SPP.VanillaScanner then SPP.VanillaScanner.suppressItemTooltipOnce = true end
+      if GameTooltip.SetItemByID then
+        local ok = pcall(GameTooltip.SetItemByID, GameTooltip, outputItem)
+        showedItemTooltip = ok == true
+      elseif GameTooltip.SetHyperlink then
+        local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. tostring(outputItem))
+        showedItemTooltip = ok == true
+      end
+      if SPP.VanillaScanner then SPP.VanillaScanner.suppressItemTooltipOnce = false end
+      if showedItemTooltip and GameTooltip.NumLines and GameTooltip:NumLines() == 0 then
+        showedItemTooltip = false
+      end
+    end
+    if not showedItemTooltip then
+      GameTooltip:SetText(SPP.Data:GetRecipeName(recipe), 1, 1, 1)
+    else
+      GameTooltip:AddLine(" ")
+    end
     local profLabel = SPP.Client and SPP.Client.GetProfessionDisplayName
       and SPP.Client:GetProfessionDisplayName(entry.profession) or entry.profession
     GameTooltip:AddDoubleLine(profLabel, T("Skill") .. " " .. tostring(recipe[SPP.R.LEARN] or 1), 0.7, 0.85, 1, 1, 1, 1)
+    if entry.buyInfo and entry.buyInfo.needsBuy then
+      if entry.buyInfo.ahPrice and entry.buyInfo.ahPrice > 0 then
+        GameTooltip:AddDoubleLine(T("Recipe not learned"), T("Buy on AH: %s", formatTooltipCoins(entry.buyInfo.ahPrice)), 1, 0.65, 0.2, 1, 0.85, 0.25)
+      elseif entry.buyInfo.vendorPrice and entry.buyInfo.vendorPrice > 0 then
+        GameTooltip:AddDoubleLine(T("Recipe not learned"), T("Buy from Vendor: %s", formatTooltipCoins(entry.buyInfo.vendorPrice)), 1, 0.65, 0.2, 1, 0.85, 0.25)
+      else
+        GameTooltip:AddDoubleLine(T("Recipe not learned"), T("Recipe must be purchased / obtained"), 1, 0.65, 0.2, 1, 0.55, 0.3)
+      end
+    elseif entry.buyInfo and entry.buyInfo.inBags then
+      GameTooltip:AddDoubleLine(T("Recipe not learned"), T("Scroll is in your bags"), 0.45, 1, 0.45, 0.45, 1, 0.45)
+    end
     if recipe[SPP.R.RECIPE_ITEM] then
       SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, recipe, {
         expansion = SPP.UI.expansion,
@@ -1002,9 +1162,29 @@ function SPP.UI:CreateAnalysisRow(parent, index)
       GameTooltip:AddLine(" ")
       GameTooltip:AddLine(T("Known by: %s", table.concat(entry.crafters, ", ")), 0.45, 1, 0.75, true)
     end
+    local myProfs = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions() or {}
+    if myProfs[entry.profession] then
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(T("Click to open %s at this recipe.", profLabel), 0.45, 0.9, 1, true)
+    end
     GameTooltip:Show()
-  end)
+  end
+
+  row:SetScript("OnEnter", function(self) showAnalysisTooltip(self) end)
   row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  row.professionBtn:SetScript("OnEnter", function(btn)
+    if row.entry then
+      local myProfs = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions() or {}
+      if myProfs[row.entry.profession] then
+        row.profession:SetTextColor(1, 0.88, 0.45)
+      end
+    end
+    showAnalysisTooltip(row)
+  end)
+  row.professionBtn:SetScript("OnLeave", function()
+    row.profession:SetTextColor(0.75, 0.82, 0.92)
+    GameTooltip:Hide()
+  end)
 
   row.map:Hide()
   row:Hide()
@@ -1693,8 +1873,9 @@ function SPP.UI:SyncProfessionSkill(force)
   self:UpdateProfessionButton()
 end
 
-function SPP.UI:OpenProfession()
-  local known = SPP.Client:GetProfessions()[self.profession]
+function SPP.UI:OpenProfession(professionKey)
+  local targetProf = professionKey or self.profession
+  local known = targetProf and SPP.Client:GetProfessions()[targetProf] or nil
   if not known then return false, T("This profession is not learned") end
   if InCombatLockdown and InCombatLockdown() then return false, T("Cannot open a profession during combat") end
   if C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill and known.skillLineId then
@@ -1705,7 +1886,93 @@ function SPP.UI:OpenProfession()
     local ok = pcall(CastSpellByName, known.name)
     if ok then return true end
   end
-  return false, T("The client could not open %s", known.name or self.profession)
+  return false, T("The client could not open %s", known.name or targetProf)
+end
+
+function SPP.UI:TrySelectPendingRecipe(mode)
+  local recipe = self.pendingOpenRecipe
+  if not recipe then return false end
+  if self.pendingOpenRecipeAt and GetTime and (GetTime() - self.pendingOpenRecipeAt) > 5 then
+    self.pendingOpenRecipe = nil
+    self.pendingOpenRecipeAt = nil
+    return false
+  end
+  local profKey = recipe[SPP.R.PROFESSION]
+  local openProf = SPP.Companion and SPP.Companion.DetectOpenProfession
+    and SPP.Companion:DetectOpenProfession(mode) or nil
+  if openProf and profKey and openProf ~= profKey then
+    return false
+  end
+  if SPP.Companion and SPP.Companion.SelectRecipeInWindow then
+    local ok = SPP.Companion:SelectRecipeInWindow(recipe, mode)
+    if ok then
+      self.pendingOpenRecipe = nil
+      self.pendingOpenRecipeAt = nil
+      return true
+    end
+  end
+  return false
+end
+
+function SPP.UI:OpenProfessionRecipe(recipe)
+  if not recipe then return false, T("No recipe selected") end
+  local profKey = recipe[SPP.R.PROFESSION] or self.profession
+  local known = profKey and SPP.Client:GetProfessions()[profKey] or nil
+  if not known then return false, T("This profession is not learned") end
+  if InCombatLockdown and InCombatLockdown() then return false, T("Cannot open a profession during combat") end
+
+  local spellId = recipe[SPP.R.SPELL]
+  local mode = (profKey == "enchanting" and CraftFrame and CraftFrame.IsShown and CraftFrame:IsShown()) and "craft" or "trade"
+
+  self.pendingOpenRecipe = recipe
+  self.pendingOpenRecipeAt = GetTime and GetTime() or 0
+
+  if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe and spellId then
+    local openProf = SPP.Companion and SPP.Companion.DetectOpenProfession
+      and SPP.Companion:DetectOpenProfession("trade") or nil
+    if openProf ~= profKey and C_TradeSkillUI.OpenTradeSkill and known.skillLineId then
+      pcall(C_TradeSkillUI.OpenTradeSkill, known.skillLineId)
+    end
+    local ok = pcall(C_TradeSkillUI.OpenRecipe, spellId)
+    if ok then
+      if C_Timer and C_Timer.After then
+        C_Timer.After(0.08, function()
+          if SPP.UI.pendingOpenRecipe == recipe then
+            pcall(C_TradeSkillUI.OpenRecipe, spellId)
+            SPP.UI.pendingOpenRecipe = nil
+            SPP.UI.pendingOpenRecipeAt = nil
+          end
+        end)
+      else
+        self.pendingOpenRecipe = nil
+        self.pendingOpenRecipeAt = nil
+      end
+      return true
+    end
+  end
+
+  local openProf = SPP.Companion and SPP.Companion.DetectOpenProfession
+    and SPP.Companion:DetectOpenProfession(mode) or nil
+  if openProf ~= profKey then
+    local ok, err = self:OpenProfession(profKey)
+    if not ok then
+      self.pendingOpenRecipe = nil
+      self.pendingOpenRecipeAt = nil
+      return false, err
+    end
+  end
+
+  if self:TrySelectPendingRecipe(mode) then
+    return true
+  end
+
+  if C_Timer and C_Timer.After then
+    C_Timer.After(0.12, function()
+      local currentMode = (profKey == "enchanting" and CraftFrame and CraftFrame.IsShown and CraftFrame:IsShown()) and "craft" or "trade"
+      SPP.UI:TrySelectPendingRecipe(currentMode)
+    end)
+  end
+  return true
 end
 
 function SPP.UI:LoadSavedPlan(profession)
@@ -2848,6 +3115,8 @@ function SPP.UI:ComputeProfitAnalysis(analysisMode, options)
   end
   table.sort(targetProfs)
 
+  local currentProfs = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions() or {}
+  local hasCurrentEnchanting = currentProfs.enchanting ~= nil
   local available = SPP.Client and SPP.Client.GetAvailableProfessions and SPP.Client:GetAvailableProfessions() or nil
   local ranks = SPP.Client and SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or nil
   if available and not next(available) then available = nil end
@@ -2856,6 +3125,7 @@ function SPP.UI:ComputeProfitAnalysis(analysisMode, options)
   local evaluatedCount, profitableCount = 0, 0
 
   for _, profKey in ipairs(targetProfs) do
+    local hasCurrentProf = currentProfs[profKey] ~= nil
     local profAvail
     if available then
       profAvail = {}
@@ -2877,18 +3147,36 @@ function SPP.UI:ComputeProfitAnalysis(analysisMode, options)
     for _, recipe in ipairs(SPP.Data.professions[profKey] or {}) do
       if SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], maxExp, maxPhase) then
         local spellId = recipe[SPP.R.SPELL]
+        local outputItem = recipe[SPP.R.OUTPUT]
         local crafters = SPP.Client and SPP.Client.GetCharactersKnowingRecipe
           and SPP.Client:GetCharactersKnowingRecipe(spellId) or {}
-        local isKnown = (self.knownRecipes and self.knownRecipes[spellId])
+        local isKnownOnCurrent = (SPP.Client and SPP.Client.IsRecipeKnownOnCurrentCharacter
+            and SPP.Client:IsRecipeKnownOnCurrentCharacter(spellId))
+          or (self.knownRecipes and self.knownRecipes[spellId])
           or (IsSpellKnown and IsSpellKnown(spellId))
           or (IsPlayerSpell and IsPlayerSpell(spellId))
-          or (#crafters > 0)
+          or false
+        local isKnown = isKnownOnCurrent or (#crafters > 0)
+        local isBop = (outputItem and SPP.Data and SPP.Data.IsItemBop and SPP.Data:IsItemBop(outputItem)) or false
+        local skipBop = false
+        if isBop then
+          if not isDe then
+            skipBop = true
+          elseif not (hasCurrentEnchanting and hasCurrentProf and isKnownOnCurrent) then
+            skipBop = true
+          end
+        end
 
-        if not knownOnly or isKnown then
+        if not skipBop and (not knownOnly or isKnown) then
           local craftCost, value, profit, margin, ahDetails, deEval
           if isDe then
             if SPP.Disenchant and SPP.Disenchant.EvaluateRecipe then
               deEval = SPP.Disenchant:EvaluateRecipe(recipe, priceOpts)
+              local evalIsBop = deEval and deEval.eval and deEval.eval.isBop == true
+              if evalIsBop and not (hasCurrentEnchanting and hasCurrentProf and isKnownOnCurrent) then
+                deEval = nil
+              end
+              if evalIsBop then isBop = true end
               if deEval and deEval.craftCost and deEval.deGross and deEval.deProfit then
                 craftCost = deEval.craftCost
                 value = deEval.deGross
@@ -2913,9 +3201,11 @@ function SPP.UI:ComputeProfitAnalysis(analysisMode, options)
             if not profitOnly or profit > 0 then
               local detailText = isDe and formatDeSummaryShort(deEval)
                 or SPP.Data:GetSourceSummary(recipe, maxExp, maxPhase)
+              local buyInfo = getAnalysisRecipeBuyInfo(recipe, isKnown, maxExp, maxPhase)
               local matchesQuery = query == ""
               if not matchesQuery then
-                local haystack = (recipe[SPP.R.NAME] .. " " .. SPP.Data:GetRecipeName(recipe) .. " " .. profKey .. " " .. profDisplay .. " " .. detailText):lower()
+                local buySearch = buyInfo and buyInfo.badgeText and buyInfo.badgeText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or ""
+                local haystack = (recipe[SPP.R.NAME] .. " " .. SPP.Data:GetRecipeName(recipe) .. " " .. profKey .. " " .. profDisplay .. " " .. detailText .. " " .. buySearch):lower()
                 matchesQuery = haystack:find(query, 1, true) ~= nil
                 if not matchesQuery then
                   local reagents = recipe[SPP.R.REAGENTS] or {}
@@ -2938,7 +3228,7 @@ function SPP.UI:ComputeProfitAnalysis(analysisMode, options)
 
               if matchesQuery then
                 -- Opportunistically attach secondary metric for rich tooltip comparison
-                if isDe and not ahDetails then
+                if isDe and not ahDetails and not isBop then
                   local _, details = SPP.Price:GetRecipeProfit(recipe, priceOpts)
                   ahDetails = details
                 elseif not isDe and not deEval and SPP.Disenchant and SPP.Disenchant.EvaluateRecipe then
@@ -2955,6 +3245,7 @@ function SPP.UI:ComputeProfitAnalysis(analysisMode, options)
                   profit = profit,
                   margin = margin or (craftCost > 0 and (profit / craftCost) or 0),
                   detailText = detailText,
+                  buyInfo = buyInfo,
                   ahDetails = ahDetails,
                   deEval = deEval,
                   priceOptions = priceOpts
@@ -3052,11 +3343,24 @@ function SPP.UI:UpdateAnalysisRows()
       local recipe = entry.recipe
       local qty = recipe[SPP.R.OUTPUT_QTY] or 1
       local qtySuffix = qty > 1 and (" |cffaaaaaa(x" .. qty .. ")|r") or ""
-      row.name:SetText((entry.isKnown and "|cff40e659•|r " or "") .. SPP.Data:GetRecipeName(recipe) .. qtySuffix)
+      local prefix = entry.isKnown and "|cff40e659•|r "
+        or (entry.buyInfo and entry.buyInfo.needsBuy and "|cffffb84d•|r ")
+        or (entry.buyInfo and entry.buyInfo.inBags and "|cff75c94f•|r ")
+        or ""
+      row.name:SetText(prefix .. SPP.Data:GetRecipeName(recipe) .. qtySuffix)
       row.name:SetTextColor(1, 1, 1)
       row.icon:SetTexture(recipeIcon(recipe))
       row.profession:SetText(string.format("%s (%d)", entry.professionDisplay, recipe[SPP.R.LEARN] or 1))
-      row.detail:SetText(entry.detailText or "")
+      row.profession:SetTextColor(0.75, 0.82, 0.92)
+      if entry.buyInfo and entry.buyInfo.badgeText then
+        if entry.detailText and entry.detailText ~= "" then
+          row.detail:SetText(entry.buyInfo.badgeText .. "\n|cffb8bec9" .. entry.detailText .. "|r")
+        else
+          row.detail:SetText(entry.buyInfo.badgeText)
+        end
+      else
+        row.detail:SetText(entry.detailText or "")
+      end
       row.craftCost:SetText(formatTooltipCoins(entry.craftCost))
       row.value:SetText(formatTooltipCoins(entry.value))
       if isDe then

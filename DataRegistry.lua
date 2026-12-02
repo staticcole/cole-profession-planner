@@ -673,6 +673,23 @@ function SPP.Data:IsStandardVendorReagent(itemId)
   return item ~= nil and type(item[2]) == "number" and item[2] > 0
 end
 
+function SPP.Data:IsItemBop(itemId)
+  if not itemId then return false end
+  if C_Item and C_Item.GetItemInfo then
+    local ok, _, _, _, _, _, _, _, _, _, _, _, _, _, bindType = pcall(C_Item.GetItemInfo, itemId)
+    if ok and bindType ~= nil then return bindType == 1 end
+  end
+  if GetItemInfo then
+    local ok, _, _, _, _, _, _, _, _, _, _, _, _, _, bindType = pcall(GetItemInfo, itemId)
+    if ok and bindType ~= nil then return bindType == 1 end
+  end
+  local item = SPP_ITEM_DATA and SPP_ITEM_DATA[itemId]
+  if not item then return false end
+  if type(item[4]) == "number" and item[4] >= 100000 then return true end
+  if item[5] == 1 then return true end
+  return false
+end
+
 local CAPITAL_FACTIONS = {
   Alliance = { 72, 47, 69, 54, 930 }, -- Stormwind, Ironforge, Darnassus, Gnomeregan, Exodar
   Horde = { 76, 81, 68, 530, 911 }    -- Orgrimmar, Thunder Bluff, Undercity, Darkspear Trolls, Silvermoon

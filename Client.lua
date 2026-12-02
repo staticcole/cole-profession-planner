@@ -244,6 +244,21 @@ function SPP.Client:GetCharactersKnowingRecipe(spellId)
   return found
 end
 
+function SPP.Client:IsRecipeKnownOnCurrentCharacter(spellId)
+  if not spellId then return false end
+  if (SPP.UI and SPP.UI.knownRecipes and SPP.UI.knownRecipes[spellId])
+    or (IsSpellKnown and IsSpellKnown(spellId))
+    or (IsPlayerSpell and IsPlayerSpell(spellId)) then
+    return true
+  end
+  local currentName, currentRealm = characterIdentity()
+  if not currentName or not currentRealm then return false end
+  local key = currentName .. "-" .. currentRealm
+  local saved = ColeProfessionPlannerDB and ColeProfessionPlannerDB.characterRecipes
+    and ColeProfessionPlannerDB.characterRecipes[key]
+  return type(saved) == "table" and type(saved.recipes) == "table" and saved.recipes[spellId] == true or false
+end
+
 function SPP.Client:GetProfessionKeyByNameOrId(nameOrId)
   if type(nameOrId) == "number" then return PROFESSION_IDS[nameOrId] end
   if type(nameOrId) ~= "string" then return nil end

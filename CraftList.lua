@@ -635,7 +635,10 @@ function SPP.CraftList:UpdateManager()
     local entry = entries[self.managerOffset + rowIndex]
     row.entry = entry
     if entry then
-      row.icon:SetTexture(entry.icon or UNKNOWN_ICON)
+      local liveRecipe = entry.spellId and SPP.Data and SPP.Data.GetRecipeBySpellId and SPP.Data:GetRecipeBySpellId(entry.spellId) or nil
+      local icon = (liveRecipe and SPP.UI and SPP.UI.GetRecipeIcon and SPP.UI:GetRecipeIcon(liveRecipe))
+        or entry.icon or UNKNOWN_ICON
+      row.icon:SetTexture(icon)
       row.name:SetText(entry.name)
       row.details:SetText(entry.details or recipeMaterialsText(entry))
       row.quantity:SetText(entry.legacy and T("%d items", entry.crafts) or ("x" .. entry.crafts))
