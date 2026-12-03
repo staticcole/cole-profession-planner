@@ -83,6 +83,18 @@ function SPP.Companion:GetPlanForProfession(profession)
   return nil
 end
 
+local function canCraftAtLeastOne(recipe, bagCounts)
+  if not recipe or not bagCounts then return false end
+  local reagents = recipe[SPP.R.REAGENTS] or {}
+  if #reagents == 0 then return false end
+  for i = 1, #reagents, 2 do
+    if (bagCounts[reagents[i]] or 0) < (reagents[i + 1] or 1) then
+      return false
+    end
+  end
+  return true
+end
+
 function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts, maxRank)
   if not plan or not plan.steps or #plan.steps == 0 then return nil, nil, nil end
   bagCounts = bagCounts or {}
@@ -91,7 +103,25 @@ function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts, maxRank)
     return nil, #plan.steps, nil, true
   end
   for index, step in ipairs(plan.steps) do
-    if step.rankUnlock then
+    if step.prep then
+      local consumer
+      for j = index + 1, #plan.steps do
+        if not plan.steps[j].prep then
+          consumer = plan.steps[j]
+          break
+        end
+      end
+      local consumerPending = consumer and ((consumer.mandatory and skill <= (consumer.toSkill or consumer.fromSkill or 0))
+        or skill < (consumer.toSkill or 0))
+      if consumerPending then
+        local outItem = step.prepOutputItem or (step.recipe and step.recipe[SPP.R.OUTPUT])
+        local haveOut = outItem and (bagCounts[outItem] or 0) or 0
+        local neededOut = math.max(1, math.ceil(step.prepOutputQty or step.expectedCrafts or 1))
+        if haveOut < neededOut and canCraftAtLeastOne(step.recipe, bagCounts) then
+          return step, index, plan.steps[index + 1], false
+        end
+      end
+    elseif step.rankUnlock then
       local cap = step.unlockCap or step.fromSkill or 0
       if skill >= cap and (maxRank == nil or maxRank <= cap) then
         return step, index, plan.steps[index + 1], false
@@ -111,8 +141,15 @@ function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts, maxRank)
   return nil, #plan.steps, nil, true
 end
 
-function SPP.Companion:EstimateRemainingCrafts(step, currentSkill)
+function SPP.Companion:EstimateRemainingCrafts(step, currentSkill, bagCounts)
   if not step or not step.recipe then return 1 end
+  if step.prep then
+    local outItem = step.prepOutputItem or step.recipe[SPP.R.OUTPUT]
+    local haveOut = (bagCounts and outItem and bagCounts[outItem]) or 0
+    local neededOut = math.max(0, (step.prepOutputQty or step.expectedCrafts or 1) - haveOut)
+    local outQty = step.recipe[SPP.R.OUTPUT_QTY] or 1
+    return math.max(1, math.ceil(neededOut / outQty))
+  end
   if step.mandatory then return 1 end
   local fromSkill = math.max(step.fromSkill or 1, currentSkill or step.fromSkill or 1)
   local toSkill = step.toSkill or fromSkill
@@ -351,6 +388,11 @@ function SPP.Companion:CreateFrame(parent)
       if message then print("|cff75c94fCole:|r " .. message) end
       return
     end
+    if frame.selectMode == "open-prep-prof" and frame.activeRecipe and SPP.UI and SPP.UI.OpenProfessionRecipe then
+      local ok, message = SPP.UI:OpenProfessionRecipe(frame.activeRecipe)
+      if not ok and message then print("|cff75c94fCole:|r " .. message) end
+      return
+    end
     if frame.selectMode == "sources" and frame.activeRecipe then
       if SPP.UI and SPP.UI.ShowRecipeOptions then
         SPP.UI:ShowRecipeOptions(frame.activeRecipe)
@@ -501,24 +543,37 @@ function SPP.Companion:Update()
     frame:Show()
     return true
   end
-  local remainingCrafts = self:EstimateRemainingCrafts(step, rank)
+  local remainingCrafts = self:EstimateRemainingCrafts(step, rank, bagCounts)
   frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
   local texture = (SPP.UI and SPP.UI.GetRecipeIcon and SPP.UI:GetRecipeIcon(recipe))
     or (SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]]))
     or UNKNOWN_ICON
   frame.icon:SetTexture(texture)
-  frame.recipeName:SetText(SPP.Data:GetRecipeName(recipe))
-  local chance = SPP.Data:GetSkillupChance(recipe, rank or step.fromSkill or 1)
-  local chanceSuffix = chance > 0 and string.format(" (%d%%)", math.floor(chance * 100 + 0.5)) or ""
-  local metaFmt = remainingCrafts == 1 and "%d->%d%s | ~%d craft" or "%d->%d%s | ~%d crafts"
-  frame.stepMeta:SetText(T(metaFmt,
-    math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0, chanceSuffix, remainingCrafts))
+  frame.recipeName:SetText(step.prep and (T("Prep") .. ": " .. SPP.Data:GetRecipeName(recipe)) or SPP.Data:GetRecipeName(recipe))
+  if step.prep then
+    local metaFmt = remainingCrafts == 1 and "Prep | ~%d craft" or "Prep | ~%d crafts"
+    frame.stepMeta:SetText(T(metaFmt, remainingCrafts))
+  else
+    local chance = SPP.Data:GetSkillupChance(recipe, rank or step.fromSkill or 1)
+    local chanceSuffix = chance > 0 and string.format(" (%d%%)", math.floor(chance * 100 + 0.5)) or ""
+    local metaFmt = remainingCrafts == 1 and "%d->%d%s | ~%d craft" or "%d->%d%s | ~%d crafts"
+    frame.stepMeta:SetText(T(metaFmt,
+      math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0, chanceSuffix, remainingCrafts))
+  end
 
   local spellId = recipe[SPP.R.SPELL]
+  local isCrossProfPrep = step.prep and recipe[SPP.R.PROFESSION] and recipe[SPP.R.PROFESSION] ~= plan.profession
   local known = (SPP.UI and SPP.UI.knownRecipes and SPP.UI.knownRecipes[spellId])
     or (IsSpellKnown and IsSpellKnown(spellId))
     or (IsPlayerSpell and IsPlayerSpell(spellId))
-  if known then
+  if step.prep then
+    frame.actionNote:SetTextColor(0.45, 0.88, 1)
+    if step.prepForName and step.prepForName ~= "" then
+      frame.actionNote:SetText(T("Craft intermediate for %s", step.prepForName))
+    else
+      frame.actionNote:SetText(T("Craft intermediate reagent first"))
+    end
+  elseif known then
     frame.actionNote:SetTextColor(0.45, 1, 0.45)
     frame.actionNote:SetText(T("Ready to craft"))
   elseif step.acquisitionKind == "trainer" then
@@ -569,7 +624,13 @@ function SPP.Companion:Update()
     frame.nextStep:SetText(T("Final step of the planned route."))
   end
 
-  if known then
+  if isCrossProfPrep then
+    local profName = SPP.Client and SPP.Client.GetProfessionDisplayName
+      and SPP.Client:GetProfessionDisplayName(recipe[SPP.R.PROFESSION]) or recipe[SPP.R.PROFESSION]
+    frame.selectMode = "open-prep-prof"
+    frame.selectButton:SetText(T("Open %s", profName))
+    frame.selectButton:SetEnabled(true)
+  elseif known or step.prep then
     frame.selectMode = "select"
     frame.selectButton:SetText(T("Select recipe"))
     frame.selectButton:SetEnabled(true)

@@ -317,7 +317,7 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   return best, dependedOnCycle and not isRoot
 end
 
-function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, visiting)
+function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, visiting, prepOps)
   options = options or {}
   shopping = shopping or {}
   visiting = visiting or {}
@@ -333,9 +333,23 @@ function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, vis
   if choice.type == "recipe" then
     local recipe = choice.recipe
     local outputQuantity = recipe[SPP.R.OUTPUT_QTY] or 1
+    local craftsNeeded = quantity / outputQuantity
     local reagents = recipe[SPP.R.REAGENTS]
+    local directInputs = prepOps and {} or nil
     for index = 1, #reagents, 2 do
-      self:AddShoppingMaterials(reagents[index], quantity * reagents[index + 1] / outputQuantity, options, shopping, visiting)
+      local reqItem = reagents[index]
+      local reqQty = craftsNeeded * reagents[index + 1]
+      if directInputs then directInputs[reqItem] = (directInputs[reqItem] or 0) + reqQty end
+      self:AddShoppingMaterials(reqItem, reqQty, options, shopping, visiting, prepOps)
+    end
+    if prepOps then
+      table.insert(prepOps, {
+        recipe = recipe,
+        outputItem = itemId,
+        outputQty = quantity,
+        crafts = craftsNeeded,
+        inputs = directInputs
+      })
     end
   elseif choice.type == "conversion" then
     local entry = choice.entry
@@ -347,7 +361,7 @@ function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, vis
       if outputs[index] == itemId then outputQuantity = outputs[index + 1] break end
     end
     for index = 1, #inputs, 2 do
-      self:AddShoppingMaterials(inputs[index], quantity * inputs[index + 1] / outputQuantity, options, shopping, visiting)
+      self:AddShoppingMaterials(inputs[index], quantity * inputs[index + 1] / outputQuantity, options, shopping, visiting, prepOps)
     end
   end
   visiting[itemId] = nil

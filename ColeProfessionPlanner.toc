@@ -3,7 +3,7 @@
 ## Notes: Profession leveling planner, built-in Auction House scanner, craft cost/profit overlay, and Recipe Library for WoW Forever.
 ## Notes-ruRU: Планировщик прокачки профессий, встроенный сканер аукциона, расчёт себестоимости/профита и база рецептов для WoW Forever.
 ## Author: Sol
-## Version: 0.9.58-forever
+## Version: 0.9.59-forever
 ## X-Flavor: WoW Forever
 ## X-Curse-Project-ID: 1612847
 ## IconTexture: Interface\AddOns\ColeProfessionPlanner\Media\ColeIcon.tga
