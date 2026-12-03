@@ -339,6 +339,13 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   return best, dependedOnCycle and not isRoot
 end
 
+function SPP.Price:GetChoice(itemId, options)
+  options = options or {}
+  local key = priceChoiceKey(itemId, options)
+  local price = self:GetEffectivePrice(itemId, options, {})
+  return self.choiceCache[key], price
+end
+
 function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, visiting, prepOps)
   options = options or {}
   shopping = shopping or {}

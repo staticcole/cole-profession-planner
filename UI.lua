@@ -3642,7 +3642,8 @@ function SPP.UI:UpdatePlanRows()
         row.crafts:SetText(formatCraftCount(step.expectedCrafts))
         row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
         row.cost:SetText((step.cost or 0) > 0 and formatTooltipCoins(step.cost) or "|cff888888—|r")
-        row.flags:SetText("|cff60d8ff" .. T("prep") .. "|r")
+        row.flags:SetText("|cff60d8ff" .. T("prep") .. "|r"
+          .. (step.usedInventory and ("  |cff75c94f" .. T("bags") .. "|r") or ""))
       elseif step.rankUnlock and step.unlockInfo then
         row.skill:SetTextColor(1, 0.82, 0.25)
         local unlock = step.unlockInfo
