@@ -1,6 +1,15 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.64-tbc
+----------
+
+- Fixed Reagent Bag items being missed by bag scanning on WoW Forever: crafted reagents that WoW places into your Reagent Bag (such as Solid Blasting Powder) are now counted properly in Bags/bank and immediately clear completed Prep steps when recalculating the route (with Bagnon bank double-count protection).
+- Added live bag updates to the open Planner window: crafting intermediates now updates the Bags/bank counter and Prep rows in real time, counting down remaining crafts (e.g., 12/38) and showing a green Done status once finished.
+- Fixed Leveling Guide Prep tracking when you already have partial stock in bags or crafted the same item in an earlier leveling step, prevented bouncing back to a finished Prep step mid-craft, and ensured consolidated Prep steps reactivate before later consumers if you run short.
+- Fixed Shopping List and multi-level Prep chains under-buying by 1 material when Prep steps round up to whole crafts, and enforced strict dependency order for multi-stage Prep chains.
+- Preserved per-step gross cost and vendor sellback when restoring saved routes, fixed bag-conversion material labels, and moved the outdated-price indicator to the Estimated Cost title so prices + bags never truncate.
+
 0.9.63-tbc
 ----------
 

@@ -500,6 +500,7 @@ addon:SetScript("OnEvent", function(_, event, name)
     if SPP.RecipeOverlay then SPP.RecipeOverlay:Update() end
   elseif event == "BAG_UPDATE_DELAYED" then
     if SPP.Companion then SPP.Companion:Update() end
+    if SPP.UI and SPP.UI.OnBagsUpdated then SPP.UI:OnBagsUpdated() end
   elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
     scheduleVendorRecipeScan()
   elseif event == "AUCTION_HOUSE_SHOW" then
