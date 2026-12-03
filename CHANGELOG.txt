@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.60-tbc
+----------
+
+- Rounded intermediate Prep steps to whole in-game crafts and whole reagent counts (no more 0.5 bars or 35.5 powders for multi-output recipes like Smelt Bronze Bar).
+- Route step materials and craft counts now display whole ceiling item quantities (e.g., x36, ~36) instead of fractional items (x0.5, x0.2, x35.5), matching what you actually buy and craft in-game.
+
 0.9.59-tbc
 ----------
 
