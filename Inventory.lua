@@ -158,6 +158,37 @@ local function getBagnonCurrentBankCounts(itemIds)
   return counts, { provider = "Bagnon" }
 end
 
+function SPP.Inventory:GetCurrentBankAndAltCounts(itemIds)
+  if Syndicator and Syndicator.API and Syndicator.API.GetInventoryInfoByItemID then
+    local bankCounts, altCounts, characters = {}, {}, {}
+    local currentName, currentRealm = currentCharacter()
+    local currentFullName = Syndicator.API.GetCurrentCharacter and Syndicator.API.GetCurrentCharacter()
+    for itemId in pairs(itemIds or SPP_ITEM_DATA or {}) do
+      local ok, info = pcall(Syndicator.API.GetInventoryInfoByItemID, itemId, true, true)
+      if ok and info then
+        for _, entry in ipairs(info.characters or {}) do
+          local isCurrent = (currentFullName and entry.character and entry.realmNormalized
+            and (entry.character .. "-" .. entry.realmNormalized) == currentFullName)
+            or (entry.character == currentName and entry.realmNormalized == currentRealm)
+          if isCurrent then
+            addCount(bankCounts, itemId, entry.bank or 0)
+          else
+            local quantity = (entry.bags or 0) + (entry.bank or 0)
+            addCount(altCounts, itemId, quantity)
+            if quantity > 0 and entry.character and entry.realmNormalized then
+              characters[entry.character .. "-" .. entry.realmNormalized] = true
+            end
+          end
+        end
+      end
+    end
+    return bankCounts, altCounts, { provider = "Baganator", characters = characters }
+  end
+  local bankCounts = self:GetCurrentBankCounts(itemIds)
+  local altCounts, altInfo = self:GetAltCounts(itemIds)
+  return bankCounts, altCounts, altInfo
+end
+
 function SPP.Inventory:GetAltCounts(itemIds)
   local counts, info = getSyndicatorCounts(itemIds)
   if counts then return counts, info end

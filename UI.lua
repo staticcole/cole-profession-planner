@@ -3548,23 +3548,32 @@ function SPP.UI:BuildPlan()
   if self.useBags:GetChecked() or self.useAlts:GetChecked() then
     candidateItems = SPP.Planner:GetInventoryFilter(self.profession, fromSkill, toSkill, options)
   end
-  local inventory, currentInventory
-  if self.useBags:GetChecked() then
+  local useBags = self.useBags:GetChecked()
+  local useAlts = self.useAlts:GetChecked()
+  local inventory, currentInventory, altCounts, altInfo
+  if useBags and useAlts then
+    currentInventory = SPP.Inventory:GetBagCounts()
+    local bankCounts
+    bankCounts, altCounts, altInfo = SPP.Inventory:GetCurrentBankAndAltCounts(candidateItems)
+    self.cachedBankCounts = bankCounts
+    currentInventory = SPP.Inventory:Merge(currentInventory, bankCounts)
+    inventory = SPP.Inventory:Copy(currentInventory)
+    inventory = SPP.Inventory:Merge(inventory, altCounts)
+    self.useAltsLabel:SetText(T("Alts/banks") .. " " .. SPP.Inventory:GetRelevantCount(altCounts))
+  elseif useBags then
     currentInventory = SPP.Inventory:GetBagCounts()
     local bankCounts = SPP.Inventory:GetCurrentBankCounts(candidateItems)
     self.cachedBankCounts = bankCounts
     currentInventory = SPP.Inventory:Merge(currentInventory, bankCounts)
     inventory = SPP.Inventory:Copy(currentInventory)
-  else
+    self.useAltsLabel:SetText(T("Alts/banks"))
+  elseif useAlts then
     self.cachedBankCounts = nil
-  end
-  local altInfo
-  if self.useAlts:GetChecked() then
-    local altCounts
     altCounts, altInfo = SPP.Inventory:GetAltCounts(candidateItems)
     inventory = SPP.Inventory:Merge(inventory, altCounts)
     self.useAltsLabel:SetText(T("Alts/banks") .. " " .. SPP.Inventory:GetRelevantCount(altCounts))
   else
+    self.cachedBankCounts = nil
     self.useAltsLabel:SetText(T("Alts/banks"))
   end
   options.inventory = inventory

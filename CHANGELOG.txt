@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.65-tbc
+----------
+
+- Fixed 10-20 second game freeze / silent script timeout when calculating large profession routes (especially Blacksmithing 1-300 with full AH scans and Bags/bank + Alts/banks enabled).
+- Sped up route calculation by more than 15x via O(1) copy-on-write inventory evaluation, cached per-recipe cost templates, skill-bucketed recipe lookup, incremental baseline amortization, threshold-bucketed craft price caching, and single-pass Baganator/Syndicator bank+alt scanning.
+
 0.9.64-tbc
 ----------
 
