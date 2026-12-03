@@ -1,8 +1,16 @@
 SPP.Inventory = SPP.Inventory or {}
 
+local function getLastEquippedBagSlot()
+  local lastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+  if Enum and Enum.BagIndex and type(Enum.BagIndex.ReagentBag) == "number" and Enum.BagIndex.ReagentBag > lastBag then
+    lastBag = Enum.BagIndex.ReagentBag
+  end
+  return lastBag
+end
+
 function SPP.Inventory:GetBagCounts()
   local counts = {}
-  local lastBag = NUM_BAG_SLOTS or 4
+  local lastBag = getLastEquippedBagSlot()
   for bag = 0, lastBag do
     local slots
     if C_Container and C_Container.GetContainerNumSlots then
@@ -59,12 +67,15 @@ local function getSyndicatorCounts(itemIds)
     local ok, info = pcall(Syndicator.API.GetInventoryInfoByItemID, itemId, true, true)
     if ok and info then
       for _, entry in ipairs(info.characters or {}) do
-        local isCurrent = currentFullName and (entry.character .. "-" .. entry.realmNormalized) == currentFullName
-          or entry.character == currentName and entry.realmNormalized == currentRealm
+        local isCurrent = (currentFullName and entry.character and entry.realmNormalized
+          and (entry.character .. "-" .. entry.realmNormalized) == currentFullName)
+          or (entry.character == currentName and entry.realmNormalized == currentRealm)
         if not isCurrent then
           local quantity = (entry.bags or 0) + (entry.bank or 0)
           addCount(counts, itemId, quantity)
-          if quantity > 0 then characters[entry.character .. "-" .. entry.realmNormalized] = true end
+          if quantity > 0 and entry.character and entry.realmNormalized then
+            characters[entry.character .. "-" .. entry.realmNormalized] = true
+          end
         end
       end
     end
@@ -81,8 +92,9 @@ local function getSyndicatorCurrentBankCounts(itemIds)
     local ok, info = pcall(Syndicator.API.GetInventoryInfoByItemID, itemId, true, true)
     if ok and info then
       for _, entry in ipairs(info.characters or {}) do
-        local isCurrent = currentFullName and (entry.character .. "-" .. entry.realmNormalized) == currentFullName
-          or entry.character == currentName and entry.realmNormalized == currentRealm
+        local isCurrent = (currentFullName and entry.character and entry.realmNormalized
+          and (entry.character .. "-" .. entry.realmNormalized) == currentFullName)
+          or (entry.character == currentName and entry.realmNormalized == currentRealm)
         if isCurrent then addCount(counts, itemId, entry.bank or 0) end
       end
     end
@@ -133,7 +145,7 @@ local function getBagnonCurrentBankCounts(itemIds)
   local cache = realm and currentName and BrotherBags[realm] and BrotherBags[realm][currentName]
   if type(cache) ~= "table" then return counts, { provider = "Bagnon" } end
   local bankContainer = BANK_CONTAINER or -1
-  local lastBag = NUM_BAG_SLOTS or 4
+  local lastBag = getLastEquippedBagSlot()
   for bagId, bag in pairs(cache) do
     if type(bagId) == "number" and (bagId == bankContainer or bagId > lastBag)
       and type(bag) == "table" and type(bag.items) == "table" then

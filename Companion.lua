@@ -95,6 +95,110 @@ local function canCraftAtLeastOne(recipe, bagCounts)
   return true
 end
 
+local function isNonPrepStepPending(step, skill, bagCounts, maxRank)
+  if not step or step.prep then return false end
+  if step.rankUnlock then
+    local cap = step.unlockCap or step.fromSkill or 0
+    return skill >= cap and (maxRank == nil or maxRank <= cap)
+  end
+  if step.mandatory then
+    local output = step.recipe and step.recipe[SPP.R.OUTPUT]
+    local alreadyOwned = output and (bagCounts[output] or 0) >= 1
+    if alreadyOwned then return false end
+    return ((step.skillGain or 0) == 0 and skill <= (step.fromSkill or 0))
+      or ((step.skillGain or 0) > 0 and skill < (step.toSkill or 0))
+  end
+  return skill < (step.toSkill or 0)
+end
+
+local function estimateNonPrepCrafts(step, skill)
+  if not step or not step.recipe or step.rankUnlock or step.gathering then return 0 end
+  if step.mandatory then return 1 end
+  local fromSkill = math.max(step.fromSkill or 1, skill or step.fromSkill or 1)
+  local toSkill = step.toSkill or fromSkill
+  if fromSkill >= toSkill then return 0 end
+  local crafts = 0
+  for s = fromSkill, toSkill - 1 do
+    local chance = SPP.Data:GetSkillupChance(step.recipe, s)
+    if chance > 0 then crafts = crafts + (1 / chance) end
+  end
+  return crafts
+end
+
+local function reagentQtyForItem(recipe, itemId)
+  if not recipe or not itemId then return 0 end
+  local reagents = recipe[SPP.R.REAGENTS] or {}
+  local total = 0
+  for i = 1, #reagents, 2 do
+    if reagents[i] == itemId then
+      total = total + (reagents[i + 1] or 1)
+    end
+  end
+  return total
+end
+
+function SPP.Companion:GetPrepRemainingMap(plan, currentSkill, bagCounts, maxRank)
+  local remainingMap = {}
+  if not plan or not plan.steps or #plan.steps == 0 then return remainingMap end
+  bagCounts = bagCounts or {}
+  local skill = currentSkill or plan.fromSkill or 1
+  local steps = plan.steps
+  local count = #steps
+
+  -- Iterate backwards (topological order guarantees Prep A appears before Prep B)
+  for idx = count, 1, -1 do
+    local step = steps[idx]
+    if step and step.prep then
+      local outItem = step.prepOutputItem or (step.recipe and step.recipe[SPP.R.OUTPUT])
+      local outQty = (step.recipe and step.recipe[SPP.R.OUTPUT_QTY]) or 1
+      local totalDemand, futureProduced = 0, 0
+      if outItem then
+        for j = idx + 1, count do
+          local later = steps[j]
+          if later and later.recipe then
+            if later.prep then
+              local perCraft = reagentQtyForItem(later.recipe, outItem)
+              if perCraft > 0 then
+                local need = (remainingMap[j] or 0) * perCraft
+                local fromFuture = math.min(futureProduced, need)
+                futureProduced = futureProduced - fromFuture
+                totalDemand = totalDemand + (need - fromFuture)
+              end
+            elseif isNonPrepStepPending(later, skill, bagCounts, maxRank) then
+              local crafts = estimateNonPrepCrafts(later, skill)
+              local perCraft = reagentQtyForItem(later.recipe, outItem)
+              if perCraft > 0 and crafts > 0 then
+                local need = crafts * perCraft
+                local fromFuture = math.min(futureProduced, need)
+                futureProduced = futureProduced - fromFuture
+                totalDemand = totalDemand + (need - fromFuture)
+              end
+              if later.recipe[SPP.R.OUTPUT] == outItem and crafts > 0 then
+                futureProduced = futureProduced + crafts * (later.recipe[SPP.R.OUTPUT_QTY] or 1)
+              end
+            end
+          end
+        end
+      end
+      local haveOut = outItem and (bagCounts[outItem] or 0) or 0
+      local deficitOut = math.max(0, totalDemand - haveOut)
+      if deficitOut <= 0.001 then
+        remainingMap[idx] = 0
+      else
+        local rawCrafts = math.max(1, math.ceil((deficitOut - 0.001) / outQty))
+        local cap = step.expectedCrafts and math.max(1, math.ceil(step.expectedCrafts - 0.001)) or rawCrafts
+        remainingMap[idx] = math.min(cap, rawCrafts)
+      end
+    end
+  end
+  return remainingMap
+end
+
+function SPP.Companion:GetRemainingPrepCrafts(plan, stepIndex, currentSkill, bagCounts, maxRank)
+  local map = self:GetPrepRemainingMap(plan, currentSkill, bagCounts, maxRank)
+  return map[stepIndex] or 0
+end
+
 function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts, maxRank)
   if not plan or not plan.steps or #plan.steps == 0 then return nil, nil, nil end
   bagCounts = bagCounts or {}
@@ -102,48 +206,56 @@ function SPP.Companion:GetActiveStep(plan, currentSkill, bagCounts, maxRank)
   if plan.toSkill and skill >= plan.toSkill then
     return nil, #plan.steps, nil, true
   end
-  for index, step in ipairs(plan.steps) do
-    if step.prep then
-      local consumer
-      for j = index + 1, #plan.steps do
-        if not plan.steps[j].prep then
-          consumer = plan.steps[j]
-          break
-        end
-      end
-      local consumerPending = consumer and ((consumer.mandatory and skill <= (consumer.toSkill or consumer.fromSkill or 0))
-        or skill < (consumer.toSkill or 0))
-      if consumerPending then
-        local outItem = step.prepOutputItem or (step.recipe and step.recipe[SPP.R.OUTPUT])
-        local haveOut = outItem and (bagCounts[outItem] or 0) or 0
-        local neededOut = math.max(1, math.ceil(step.prepOutputQty or step.expectedCrafts or 1))
-        if haveOut < neededOut and canCraftAtLeastOne(step.recipe, bagCounts) then
-          return step, index, plan.steps[index + 1], false
-        end
-      end
-    elseif step.rankUnlock then
-      local cap = step.unlockCap or step.fromSkill or 0
-      if skill >= cap and (maxRank == nil or maxRank <= cap) then
-        return step, index, plan.steps[index + 1], false
-      end
-    elseif step.mandatory then
-      local output = step.recipe and step.recipe[SPP.R.OUTPUT]
-      local alreadyOwned = output and (bagCounts[output] or 0) >= 1
-      local stillNeeded = not alreadyOwned and ((step.skillGain or 0) == 0 and skill <= (step.fromSkill or 0)
-        or (step.skillGain or 0) > 0 and skill < (step.toSkill or 0))
-      if stillNeeded then
-        return step, index, plan.steps[index + 1], false
-      end
-    elseif skill < (step.toSkill or 0) then
-      return step, index, plan.steps[index + 1], false
+
+  local steps = plan.steps
+  local firstPendingIdx, firstPendingStep
+  for index, step in ipairs(steps) do
+    if isNonPrepStepPending(step, skill, bagCounts, maxRank) then
+      firstPendingIdx, firstPendingStep = index, step
+      break
     end
   end
-  return nil, #plan.steps, nil, true
+  if not firstPendingStep then
+    return nil, #steps, nil, true
+  end
+
+  -- Activate the earliest pending Prep step that directly or transitively feeds firstPendingStep
+  if firstPendingStep.recipe and not firstPendingStep.rankUnlock and not firstPendingStep.gathering then
+    local neededItems = {}
+    local reagents = firstPendingStep.recipe[SPP.R.REAGENTS] or {}
+    for i = 1, #reagents, 2 do neededItems[reagents[i]] = true end
+    local prepRemaining = self:GetPrepRemainingMap(plan, skill, bagCounts, maxRank)
+    -- Expand neededItems transitively through pending Prep steps that appear before firstPendingIdx
+    for idx = firstPendingIdx - 1, 1, -1 do
+      local step = steps[idx]
+      if step and step.prep and (prepRemaining[idx] or 0) > 0 then
+        local outItem = step.prepOutputItem or (step.recipe and step.recipe[SPP.R.OUTPUT])
+        if outItem and neededItems[outItem] then
+          local subReags = step.recipe and step.recipe[SPP.R.REAGENTS] or {}
+          for i = 1, #subReags, 2 do neededItems[subReags[i]] = true end
+        end
+      end
+    end
+    for idx = 1, firstPendingIdx - 1 do
+      local step = steps[idx]
+      if step and step.prep and (prepRemaining[idx] or 0) > 0 then
+        local outItem = step.prepOutputItem or (step.recipe and step.recipe[SPP.R.OUTPUT])
+        if outItem and neededItems[outItem] and canCraftAtLeastOne(step.recipe, bagCounts) then
+          return step, idx, steps[idx + 1], false
+        end
+      end
+    end
+  end
+
+  return firstPendingStep, firstPendingIdx, steps[firstPendingIdx + 1], false
 end
 
-function SPP.Companion:EstimateRemainingCrafts(step, currentSkill, bagCounts)
+function SPP.Companion:EstimateRemainingCrafts(step, currentSkill, bagCounts, plan, stepIndex, maxRank)
   if not step or not step.recipe then return 1 end
   if step.prep then
+    if plan and stepIndex then
+      return math.max(1, self:GetRemainingPrepCrafts(plan, stepIndex, currentSkill, bagCounts, maxRank))
+    end
     local outItem = step.prepOutputItem or step.recipe[SPP.R.OUTPUT]
     local haveOut = (bagCounts and outItem and bagCounts[outItem]) or 0
     local neededOut = math.max(0, (step.prepOutputQty or step.expectedCrafts or 1) - haveOut)
@@ -151,14 +263,8 @@ function SPP.Companion:EstimateRemainingCrafts(step, currentSkill, bagCounts)
     return math.max(1, math.ceil(neededOut / outQty))
   end
   if step.mandatory then return 1 end
-  local fromSkill = math.max(step.fromSkill or 1, currentSkill or step.fromSkill or 1)
-  local toSkill = step.toSkill or fromSkill
-  if fromSkill >= toSkill then return 0 end
-  local crafts = 0
-  for skill = fromSkill, toSkill - 1 do
-    local chance = SPP.Data:GetSkillupChance(step.recipe, skill)
-    if chance > 0 then crafts = crafts + (1 / chance) end
-  end
+  local crafts = estimateNonPrepCrafts(step, currentSkill)
+  if crafts <= 0 then return 0 end
   return math.max(1, math.ceil(crafts))
 end
 
@@ -543,7 +649,7 @@ function SPP.Companion:Update()
     frame:Show()
     return true
   end
-  local remainingCrafts = self:EstimateRemainingCrafts(step, rank, bagCounts)
+  local remainingCrafts = self:EstimateRemainingCrafts(step, rank, bagCounts, plan, stepIndex, maxRank)
   frame.progress:SetText(T("Step %d of %d  |  Target %d", stepIndex, #plan.steps, plan.toSkill or 0))
   local texture = (SPP.UI and SPP.UI.GetRecipeIcon and SPP.UI:GetRecipeIcon(recipe))
     or (SPP.UI and SPP.UI.recipeIcons and (SPP.UI.recipeIcons[recipe[SPP.R.SPELL]] or SPP.UI.recipeIcons[recipe[SPP.R.NAME]]))

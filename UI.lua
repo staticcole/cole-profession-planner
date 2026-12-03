@@ -1282,18 +1282,18 @@ function SPP.UI:CreatePlanRow(parent, index)
   row.icon = iconTex
   row.name = label(row, "")
   row.name:SetPoint("TOPLEFT", 98, -3)
-  row.name:SetPoint("TOPRIGHT", -208, -3)
+  row.name:SetPoint("TOPRIGHT", -218, -3)
   row.name:SetJustifyH("LEFT")
   constrainFontString(row.name, 14, 1, false)
   row.materials = label(row, "", "GameFontDisableSmall")
   row.materials:SetPoint("TOPLEFT", 98, -20)
-  row.materials:SetPoint("TOPRIGHT", -208, -20)
+  row.materials:SetPoint("TOPRIGHT", -218, -20)
   row.materials:SetJustifyH("LEFT")
   row.materials:SetTextColor(0.72, 0.76, 0.78)
   constrainFontString(row.materials, 28, 2, true)
   row.crafts = label(row, "")
   row.crafts:SetPoint("RIGHT", -160, 0)
-  row.crafts:SetWidth(42)
+  row.crafts:SetWidth(54)
   row.crafts:SetJustifyH("RIGHT")
   constrainFontString(row.crafts, 14, 1, false)
   row.time = label(row, "")
@@ -3552,8 +3552,11 @@ function SPP.UI:BuildPlan()
   if self.useBags:GetChecked() then
     currentInventory = SPP.Inventory:GetBagCounts()
     local bankCounts = SPP.Inventory:GetCurrentBankCounts(candidateItems)
+    self.cachedBankCounts = bankCounts
     currentInventory = SPP.Inventory:Merge(currentInventory, bankCounts)
     inventory = SPP.Inventory:Copy(currentInventory)
+  else
+    self.cachedBankCounts = nil
   end
   local altInfo
   if self.useAlts:GetChecked() then
@@ -3568,6 +3571,8 @@ function SPP.UI:BuildPlan()
   local plan, message, priceScan = SPP.Planner:Build(self.profession, fromSkill, toSkill, options)
   if plan then
     plan.restored = false
+    local knownProf = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions()[self.profession]
+    plan.liveTracking = knownProf ~= nil and fromSkill == (knownProf.rank or 0)
     self:SavePlan(plan)
   end
   self.plan, self.planMessage = plan or priceScan, message
@@ -3618,10 +3623,42 @@ function SPP.UI:BuildFullRefreshPlan()
   }
 end
 
+function SPP.UI:OnBagsUpdated()
+  if not self.frame or not self.frame:IsShown() then return end
+  if self.useBags and self.useBagsLabel and self.useBags:GetChecked() then
+    local liveCounts = SPP.Inventory:GetBagCounts()
+    if self.cachedBankCounts then
+      liveCounts = SPP.Inventory:Merge(liveCounts, self.cachedBankCounts)
+    end
+    self.useBagsLabel:SetText(T("Bags/bank") .. " " .. SPP.Inventory:GetRelevantCount(liveCounts))
+  end
+  if self.mode == "planner" and self.plan and not self.plan.priceDiscovery then
+    self:UpdatePlanRows()
+  end
+end
+
 function SPP.UI:UpdatePlanRows()
   local steps = self.plan and self.plan.steps or {}
+  local prepRemaining
+  if self.plan and not self.plan.priceDiscovery and SPP.Companion and SPP.Companion.GetPrepRemainingMap then
+    local hasPrep = false
+    for _, st in ipairs(steps) do
+      if st.prep then hasPrep = true break end
+    end
+    if hasPrep then
+      local knownProf = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions()[self.plan.profession]
+      local liveSkill = self.plan.fromSkill or 1
+      local liveMaxRank = knownProf and knownProf.maxRank or nil
+      if knownProf and (self.plan.liveTracking or (knownProf.rank or 0) == (self.plan.fromSkill or 1)) then
+        liveSkill = math.max(self.plan.fromSkill or 1, knownProf.rank or 1)
+      end
+      local bagCounts = SPP.Inventory and SPP.Inventory.GetBagCounts and SPP.Inventory:GetBagCounts() or {}
+      prepRemaining = SPP.Companion:GetPrepRemainingMap(self.plan, liveSkill, bagCounts, liveMaxRank)
+    end
+  end
   for index, row in ipairs(self.planRows) do
-    local step = steps[self.planOffset + index]
+    local stepIndex = self.planOffset + index
+    local step = steps[stepIndex]
     if not step then row:Hide() else
       row.step = step
       row:Show()
@@ -3633,17 +3670,33 @@ function SPP.UI:UpdatePlanRows()
             and T("%d craft", step.fromSkill)
             or (step.fromSkill .. " - " .. step.toSkill))))
       if step.prep then
-        row.skill:SetTextColor(0.45, 0.88, 1)
+        local totalPrep = math.max(1, math.ceil((step.expectedCrafts or 1) - 0.001))
+        local remPrep = prepRemaining and prepRemaining[stepIndex]
+        local prepDone = remPrep ~= nil and remPrep == 0
+        row.skill:SetTextColor(prepDone and 0.35 or 0.45, prepDone and 0.92 or 0.88, prepDone and 0.45 or 1)
         row.name:SetText(SPP.Data:GetRecipeName(step.recipe))
-        row.name:SetTextColor(0.68, 0.92, 1)
+        row.name:SetTextColor(prepDone and 0.55 or 0.68, prepDone and 0.96 or 0.92, prepDone and 0.62 or 1)
         row.icon:SetTexture(recipeIcon(step.recipe))
-        if row.accent then row.accent:SetVertexColor(0.25, 0.78, 0.95, 0.95) end
+        if row.accent then
+          if prepDone then row.accent:SetVertexColor(0.25, 0.9, 0.35, 0.95)
+          else row.accent:SetVertexColor(0.25, 0.78, 0.95, 0.95) end
+        end
         row.materials:SetText(formatStepMaterials(step))
-        row.crafts:SetText(formatCraftCount(step.expectedCrafts))
+        if prepDone then
+          row.crafts:SetText("|cff40e659" .. T("Done") .. "|r")
+        elseif remPrep ~= nil and remPrep < totalPrep then
+          row.crafts:SetText(string.format("|cffffd200%d|r/%d", remPrep, totalPrep))
+        else
+          row.crafts:SetText(formatCraftCount(step.expectedCrafts))
+        end
         row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
         row.cost:SetText((step.cost or 0) > 0 and formatTooltipCoins(step.cost) or "|cff888888—|r")
-        row.flags:SetText("|cff60d8ff" .. T("prep") .. "|r"
-          .. (step.usedInventory and ("  |cff75c94f" .. T("bags") .. "|r") or ""))
+        if prepDone then
+          row.flags:SetText("|cff40e659" .. T("done") .. "|r")
+        else
+          row.flags:SetText("|cff60d8ff" .. T("prep") .. "|r"
+            .. (step.usedInventory and ("  |cff75c94f" .. T("bags") .. "|r") or ""))
+        end
       elseif step.rankUnlock and step.unlockInfo then
         row.skill:SetTextColor(1, 0.82, 0.25)
         local unlock = step.unlockInfo
@@ -3726,13 +3779,17 @@ function SPP.UI:UpdatePlanRows()
   end
   local planStale, planStaleMsg, planStaleAge = self:GetPlanPriceFreshness(self.plan)
   if self.kpiCost then
+    local isOutdated = planStale and planStaleAge and planStaleAge >= STALE_SCAN_WARNING_SECONDS
+    if self.kpiCost.label then
+      self.kpiCost.label:SetText(isOutdated
+        and (T("Estimated Cost") .. "  |cffffb84d• " .. T("outdated") .. "|r")
+        or T("Estimated Cost"))
+    end
     if self.plan and self.plan.priceDiscovery then
       self.kpiCost.value:SetText("|cffffd200" .. T("%d prices needed", self.plan.missingPriceCount or 0) .. "|r")
     elseif self.plan and self.plan.totalCost then
       local bagTag = self.plan.usedInventory and (" |cff75c94f" .. T("+bags") .. "|r") or ""
-      local staleTag = (planStale and planStaleAge and planStaleAge >= STALE_SCAN_WARNING_SECONDS)
-        and (" |cffffb84d(" .. T("outdated") .. ")|r") or ""
-      self.kpiCost.value:SetText(formatTooltipCoins(self.plan.totalCost) .. bagTag .. staleTag)
+      self.kpiCost.value:SetText(formatTooltipCoins(self.plan.totalCost) .. bagTag)
     else
       self.kpiCost.value:SetText("|cff888888—|r")
     end

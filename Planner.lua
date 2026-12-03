@@ -54,7 +54,7 @@ local function appendPrepOps(target, source)
 end
 
 local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, visiting)
-  if quantity <= 0 then return 0, nil, false, 0, false end
+  if quantity <= 0 then return 0, nil, false, 0, 0, 0 end
   visiting = visiting or {}
   local remaining = SPP.Inventory:Consume(itemId, quantity, craftedTrial)
   local consumedCrafted = quantity - remaining
@@ -69,7 +69,7 @@ local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, invento
   local usedInventory = afterInventory < remaining
   remaining = afterInventory
   if remaining <= 0.0001 then
-    return 0, nil, usedInventory, vendorClawback, false
+    return 0, nil, usedInventory, vendorClawback, 0, 0
   end
 
   local choice, unitPrice
@@ -91,7 +91,7 @@ local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, invento
       local reqItem = subReagents[idx]
       local reqQty = craftsNeeded * (subReagents[idx + 1] or 1)
       directInputs[reqItem] = (directInputs[reqItem] or 0) + reqQty
-      local childCost, missingItem, childUsedInv, childClawback, childIsPrep = consumeMaterialWithDecomp(
+      local childCost, missingItem, childUsedInv, childClawback, childLeafCost = consumeMaterialWithDecomp(
         reqItem, reqQty, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, visiting
       )
       if not childCost then
@@ -99,7 +99,7 @@ local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, invento
         return nil, missingItem
       end
       subTotal = subTotal + childCost
-      if not childIsPrep then leafBoughtCost = leafBoughtCost + childCost end
+      leafBoughtCost = leafBoughtCost + (childLeafCost or 0)
       if childUsedInv then subUsedInv = true end
       subClawback = subClawback + (childClawback or 0)
     end
@@ -115,7 +115,7 @@ local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, invento
         usedInventory = subUsedInv
       })
     end
-    return subTotal, nil, usedInventory or subUsedInv, vendorClawback + subClawback, true
+    return subTotal, nil, usedInventory or subUsedInv, vendorClawback + subClawback, 0, remaining
   elseif not visiting[itemId] and choice and choice.type == "conversion" and choice.entry then
     visiting[itemId] = true
     local entry = choice.entry
@@ -126,11 +126,11 @@ local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, invento
     for idx = 1, #outputs, 2 do
       if outputs[idx] == itemId then outQty = outputs[idx + 1] break end
     end
-    local subTotal, subUsedInv, subClawback = 0, false, 0
+    local subTotal, subLeafCost, subUsedInv, subClawback = 0, 0, false, 0
     for idx = 1, #inputs, 2 do
       local reqItem = inputs[idx]
       local reqQty = remaining * (inputs[idx + 1] or 1) / outQty
-      local childCost, missingItem, childUsedInv, childClawback = consumeMaterialWithDecomp(
+      local childCost, missingItem, childUsedInv, childClawback, childLeafCost = consumeMaterialWithDecomp(
         reqItem, reqQty, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, visiting
       )
       if not childCost then
@@ -138,16 +138,18 @@ local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, invento
         return nil, missingItem
       end
       subTotal = subTotal + childCost
+      subLeafCost = subLeafCost + (childLeafCost or 0)
       if childUsedInv then subUsedInv = true end
       subClawback = subClawback + (childClawback or 0)
     end
     visiting[itemId] = nil
-    return subTotal, nil, usedInventory or subUsedInv, vendorClawback + subClawback, false
+    return subTotal, nil, usedInventory or subUsedInv, vendorClawback + subClawback, subLeafCost, remaining
   end
 
   if not unitPrice then return nil, itemId end
   shopping[itemId] = (shopping[itemId] or 0) + remaining
-  return unitPrice * remaining, nil, usedInventory, vendorClawback, false
+  local boughtCost = unitPrice * remaining
+  return boughtCost, nil, usedInventory, vendorClawback, boughtCost, remaining
 end
 
 local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options, intermediateOutputs, producedStock)
@@ -162,19 +164,15 @@ local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, invento
   for index = 1, #reagents, 2 do
     local itemId = reagents[index]
     local required = reagents[index + 1] * expectedCrafts
-    local beforeCrafted = craftedTrial[itemId] or 0
-    local beforeInv = inventoryTrial[itemId] or 0
-    local directAvailable = beforeCrafted + beforeInv
-    local neededAfterDirect = math.max(0, required - directAvailable)
-    local itemCost, missingItem, itemUsedInv, itemClawback = consumeMaterialWithDecomp(
+    local itemCost, missingItem, itemUsedInv, itemClawback, _, directRemaining = consumeMaterialWithDecomp(
       itemId, required, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, {}
     )
     if not itemCost then return nil, missingItem end
     total = total + itemCost
     if itemUsedInv then usedInventory = true end
     vendorClawback = vendorClawback + (itemClawback or 0)
-    if neededAfterDirect > 0.0001 then
-      directMaterials[itemId] = (directMaterials[itemId] or 0) + neededAfterDirect
+    if (directRemaining or 0) > 0.0001 then
+      directMaterials[itemId] = (directMaterials[itemId] or 0) + directRemaining
     end
   end
   local vendorRecovery = getRecipeVendorRecovery(recipe, expectedCrafts, options)
@@ -895,7 +893,13 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         stepMaterials[acquisitionItem] = (stepMaterials[acquisitionItem] or 0) + 1
         acquisitionByItem[acquisitionItem] = { kind = acquisitionKind, cost = acquisitionCost or 0 }
       end
-      if acquisitionKind then acquiredRecipes[mandatoryRecipe[SPP.R.SPELL]] = true end
+      if acquisitionKind then
+        local mSpell = mandatoryRecipe[SPP.R.SPELL]
+        if not acquiredRecipes[mSpell] then
+          acquiredRecipes[mSpell] = true
+          SPP.Price:ClearCache()
+        end
+      end
       local craftSeconds, craftTimeEstimated = getRecipeCraftTime(mandatoryRecipe)
       local skillupChance = SPP.Data:GetSkillupChance(mandatoryRecipe, skill)
       local skillGain = skillupChance >= 0.999 and 1 or 0
@@ -1140,7 +1144,11 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       acquisitionByItem[best.acquisitionItem] = { kind = best.acquisitionKind, cost = best.acquisitionCost or 0 }
     end
     if best.acquisitionKind then
-      acquiredRecipes[best.recipe[SPP.R.SPELL]] = true
+      local bSpell = best.recipe[SPP.R.SPELL]
+      if not acquiredRecipes[bSpell] then
+        acquiredRecipes[bSpell] = true
+        SPP.Price:ClearCache()
+      end
       if (best.acquisitionCost or 0) > 0 then
         baseline = computeBaselinePerSkill(recipes, skill, targetSkill, options, acquiredRecipes)
       end
@@ -1233,7 +1241,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     skippedProgressionRecipes = skippedProgressionRecipes,
     skippedMissingPriceCount = skippedMissingPriceCount,
     calculatedAt = currentTime(),
-    selection = selectionText
+    selection = selectionText,
+    _remainingInventory = inventoryStock
   }
   -- Mathematical guarantees for Economy mode:
   -- 1) Compare against intermediate-craft lookahead (craft useful bolts/powders/hides first) & Fast mode; keep cheapest.
@@ -1304,7 +1313,12 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
 end
 
 expandPrepSteps = function(plan, options)
-  if not plan or not plan.steps or #plan.steps == 0 then return plan end
+  if not plan or not plan.steps or #plan.steps == 0 then
+    if plan then plan._remainingInventory = nil end
+    return plan
+  end
+  local remInv = plan._remainingInventory
+  plan._remainingInventory = nil
   local priceOpts = options or {}
 
   -- Pass 1: aggregate all intermediate prep recipes across the ENTIRE route so each prep recipe
@@ -1393,17 +1407,40 @@ expandPrepSteps = function(plan, options)
 
   if #globalOrdered == 0 then return plan end
 
-  -- Ensure topological dependency placement: if Prep A produces an input reagent of Prep B,
-  -- Prep A must be placed at or before Prep B's firstStepIdx and earlier in the prep bucket.
+  -- Ensure true topological dependency order: if Prep A produces an input reagent of Prep B,
+  -- Prep A must appear strictly before Prep B (both in firstStepIdx and within the same anchor bucket).
   local prepByOutput = {}
   for _, agg in ipairs(globalOrdered) do
     if agg.outputItem and not prepByOutput[agg.outputItem] then
       prepByOutput[agg.outputItem] = agg
     end
   end
-  for _ = 1, #globalOrdered do
+  local topoOrdered, topoVisited, topoActive = {}, {}, {}
+  local function visitTopo(agg)
+    if topoVisited[agg] or topoActive[agg] then return end
+    topoActive[agg] = true
+    local reagents = agg.recipe and agg.recipe[SPP.R.REAGENTS] or {}
+    for rIdx = 1, #reagents, 2 do
+      local dep = prepByOutput[reagents[rIdx]]
+      if dep and dep ~= agg then
+        if dep.firstStepIdx > agg.firstStepIdx then
+          dep.firstStepIdx = agg.firstStepIdx
+          dep.firstSkill = agg.firstSkill
+        end
+        visitTopo(dep)
+      end
+    end
+    topoActive[agg] = nil
+    topoVisited[agg] = true
+    table.insert(topoOrdered, agg)
+  end
+  for _, agg in ipairs(globalOrdered) do
+    visitTopo(agg)
+  end
+  -- Propagate earliest anchor step across transitive dependency chains
+  for _ = 1, #topoOrdered do
     local changed = false
-    for _, agg in ipairs(globalOrdered) do
+    for _, agg in ipairs(topoOrdered) do
       local reagents = agg.recipe and agg.recipe[SPP.R.REAGENTS] or {}
       for rIdx = 1, #reagents, 2 do
         local dep = prepByOutput[reagents[rIdx]]
@@ -1417,9 +1454,56 @@ expandPrepSteps = function(plan, options)
     if not changed then break end
   end
 
-  -- Group consolidated prep steps by their anchor stepIdx, preserving dependency order
+  -- Round each prep step up to whole crafts in reverse topological order (consumers before dependencies)
+  -- so parent preps and plan.shopping NEVER under-buy by 1+ materials compared to the displayed whole Prep crafts.
+  for _, agg in ipairs(topoOrdered) do
+    agg.origCrafts = agg.crafts or 0
+  end
+  for i = #topoOrdered, 1, -1 do
+    local agg = topoOrdered[i]
+    local wholeCrafts = math.max(1, math.ceil((agg.crafts or 0) - 0.001))
+    agg.wholeCrafts = wholeCrafts
+    local extraCrafts = math.max(0, wholeCrafts - (agg.origCrafts or agg.crafts or 0))
+    if extraCrafts > 0.0001 then
+      local prepReagents = agg.recipe and agg.recipe[SPP.R.REAGENTS] or {}
+      for rIdx = 1, #prepReagents, 2 do
+        local rItem, rQty = prepReagents[rIdx], prepReagents[rIdx + 1] or 1
+        local extraQty = extraCrafts * rQty
+        if remInv and extraQty > 0.0001 then
+          local afterRem = SPP.Inventory:Consume(rItem, extraQty, remInv)
+          if afterRem < extraQty then
+            agg.usedInventory = true
+            plan.usedInventory = true
+          end
+          extraQty = afterRem
+        end
+        if extraQty > 0.0001 then
+          local dep = prepByOutput[rItem]
+          if dep and dep ~= agg then
+            local depOutQty = (dep.recipe and dep.recipe[SPP.R.OUTPUT_QTY]) or 1
+            dep.outputQty = (dep.outputQty or 0) + extraQty
+            dep.crafts = (dep.crafts or 0) + (extraQty / depOutQty)
+          else
+            plan.shopping = plan.shopping or {}
+            plan.shopping[rItem] = (plan.shopping[rItem] or 0) + extraQty
+            local unitPrice = SPP.Price:GetUnitPrice(rItem) or SPP.Price:GetEffectivePrice(rItem, priceOpts, {}) or 0
+            if unitPrice > 0 then
+              local extraCost = unitPrice * extraQty
+              agg.allocatedCost = (agg.allocatedCost or 0) + extraCost
+              plan.grossCost = (plan.grossCost or plan.totalCost or 0) + extraCost
+              plan.totalCost = plan.subtractVendorSell
+                and math.max(0, plan.grossCost - (plan.vendorRecovery or 0))
+                or plan.grossCost
+            end
+          end
+        end
+      end
+    end
+  end
+
+  -- Group consolidated prep steps by their anchor stepIdx, preserving topological dependency order
   local prepsBeforeStep = {}
-  for _, agg in ipairs(globalOrdered) do
+  for _, agg in ipairs(topoOrdered) do
     prepsBeforeStep[agg.firstStepIdx] = prepsBeforeStep[agg.firstStepIdx] or {}
     table.insert(prepsBeforeStep[agg.firstStepIdx], agg)
   end
@@ -1429,7 +1513,7 @@ expandPrepSteps = function(plan, options)
     local bucket = prepsBeforeStep[stepIdx]
     if bucket then
       for _, prep in ipairs(bucket) do
-        local wholeCrafts = math.max(1, math.ceil((prep.crafts or 0) - 0.001))
+        local wholeCrafts = prep.wholeCrafts or math.max(1, math.ceil((prep.crafts or 0) - 0.001))
         local wholeInputs = {}
         local prepReagents = prep.recipe and prep.recipe[SPP.R.REAGENTS] or {}
         for rIdx = 1, #prepReagents, 2 do
@@ -1512,6 +1596,8 @@ function SPP.Planner:SerializePlan(plan)
       expectedCrafts = step.expectedCrafts,
       unitCost = step.unitCost,
       cost = step.cost,
+      grossCost = step.grossCost,
+      vendorRecovery = step.vendorRecovery,
       materials = copyNumberMap(step.materials),
       craftSeconds = step.craftSeconds,
       craftTimeEstimated = step.craftTimeEstimated,
@@ -1604,6 +1690,8 @@ function SPP.Planner:RestorePlan(saved)
       expectedCrafts = savedStep.expectedCrafts,
       unitCost = savedStep.unitCost,
       cost = savedStep.cost,
+      grossCost = savedStep.grossCost,
+      vendorRecovery = savedStep.vendorRecovery,
       materials = copyNumberMap(savedStep.materials),
       craftSeconds = savedStep.craftSeconds,
       craftTimeEstimated = savedStep.craftTimeEstimated,

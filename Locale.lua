@@ -653,7 +653,9 @@ local RU = {
   ["fast AH dump..."] = "быстрый скан АХ...",
   ["Fast full AH scan started..."] = "Запущен быстрый полный скан аукциона...",
   ["fast AH scan on cooldown"] = "быстрый скан на кулдауне",
-  ["Blizzard Auction House browse API is unavailable"] = "API обзора аукциона Blizzard недоступен"
+  ["Blizzard Auction House browse API is unavailable"] = "API обзора аукциона Blizzard недоступен",
+  ["Done"] = "Готово",
+  ["done"] = "готово"
 }
 
 local function detectClientLanguage()
