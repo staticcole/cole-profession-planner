@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.63-tbc
+----------
+
+- Consolidated duplicate intermediate Prep steps across the entire leveling route: each prep recipe (such as Solid Blasting Powder or Unstable Trigger) now appears ONCE at the first point it is needed with the exact total craft count for the whole route, instead of splitting into separate small prep steps before every consumer craft.
+- Hovering a consolidated Prep step lists all route recipes that consume it, and multi-stage prep chains keep exact topological order and total cost accounting.
+
 0.9.62-tbc
 ----------
 

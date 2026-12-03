@@ -1305,68 +1305,130 @@ end
 
 expandPrepSteps = function(plan, options)
   if not plan or not plan.steps or #plan.steps == 0 then return plan end
-  local expanded = {}
   local priceOpts = options or {}
-  for _, step in ipairs(plan.steps) do
+
+  -- Pass 1: aggregate all intermediate prep recipes across the ENTIRE route so each prep recipe
+  -- appears ONCE with its total craft count (instead of repeating before every consumer step).
+  local globalOrdered = {}
+  local globalBySpell = {}
+  local stepMeta = {}
+
+  for stepIdx, step in ipairs(plan.steps) do
     local rawOps = step._prepOps
     local directMats = step._directMaterials
     step._prepOps = nil
     step._directMaterials = nil
+
     if not step.rankUnlock and not step.gathering and rawOps and #rawOps > 0 then
-      local ordered = {}
-      local bySpell = {}
+      local consumerName = step.recipe and SPP.Data:GetRecipeName(step.recipe) or ""
+      local remainingGross = math.max(0, (step.grossCost or step.cost or 0) - (step.acquisitionCost or 0))
+      local stepPrepTotalCost = 0
+      local producedInStep = {}
+
       for _, op in ipairs(rawOps) do
         local spellId = op.recipe and op.recipe[SPP.R.SPELL]
         if spellId and (op.crafts or 0) > 0.001 then
-          local existing = bySpell[spellId]
-          if existing then
-            existing.crafts = existing.crafts + op.crafts
-            existing.outputQty = existing.outputQty + (op.outputQty or 0)
-            existing.boughtCost = (existing.boughtCost or 0) + (op.boughtCost or 0)
-            existing.usedInventory = existing.usedInventory or (op.usedInventory == true)
-            mergeShopping(existing.inputs, op.inputs)
+          local opCost
+          if op.boughtCost ~= nil then
+            opCost = op.boughtCost
           else
-            local inputsCopy = {}
-            mergeShopping(inputsCopy, op.inputs)
-            existing = {
+            opCost = 0
+            for itemId, qty in pairs(op.inputs or {}) do
+              if not producedInStep[itemId] then
+                local unit = SPP.Price:GetEffectivePrice(itemId, priceOpts, {})
+                if unit and unit > 0 then opCost = opCost + unit * qty end
+              end
+            end
+          end
+          if opCost > remainingGross then opCost = remainingGross end
+          remainingGross = math.max(0, remainingGross - opCost)
+          stepPrepTotalCost = stepPrepTotalCost + opCost
+
+          local agg = globalBySpell[spellId]
+          if agg then
+            agg.crafts = agg.crafts + op.crafts
+            agg.outputQty = agg.outputQty + (op.outputQty or 0)
+            agg.allocatedCost = agg.allocatedCost + opCost
+            agg.usedInventory = agg.usedInventory or (op.usedInventory == true)
+            if consumerName ~= "" and not agg.consumerSeen[consumerName] then
+              agg.consumerSeen[consumerName] = true
+              table.insert(agg.consumerNames, consumerName)
+            end
+          else
+            agg = {
+              spellId = spellId,
               recipe = op.recipe,
               outputItem = op.outputItem,
               outputQty = op.outputQty or 0,
               crafts = op.crafts,
-              boughtCost = op.boughtCost,
+              allocatedCost = opCost,
               usedInventory = op.usedInventory == true,
-              inputs = inputsCopy
+              firstStepIdx = stepIdx,
+              firstSkill = step.fromSkill,
+              consumerSeen = consumerName ~= "" and { [consumerName] = true } or {},
+              consumerNames = consumerName ~= "" and { consumerName } or {}
             }
-            bySpell[spellId] = existing
-            table.insert(ordered, existing)
+            globalBySpell[spellId] = agg
+            table.insert(globalOrdered, agg)
           end
+          if op.outputItem then producedInStep[op.outputItem] = true end
         end
       end
 
-      local producedInChain = {}
-      local totalPrepCost = 0
-      local remainingGross = math.max(0, (step.grossCost or step.cost or 0) - (step.acquisitionCost or 0))
-      local consumerName = step.recipe and SPP.Data:GetRecipeName(step.recipe) or ""
-
-      for _, prep in ipairs(ordered) do
-        local prepCost
-        if prep.boughtCost ~= nil then
-          prepCost = prep.boughtCost
-        else
-          prepCost = 0
-          for itemId, qty in pairs(prep.inputs or {}) do
-            if not producedInChain[itemId] then
-              local unit = SPP.Price:GetEffectivePrice(itemId, priceOpts, {})
-              if unit and unit > 0 then
-                prepCost = prepCost + unit * qty
-              end
-            end
-          end
+      if directMats then
+        local newMaterials = {}
+        mergeShopping(newMaterials, directMats)
+        if step.acquisitionItem then
+          newMaterials[step.acquisitionItem] = (newMaterials[step.acquisitionItem] or 0) + 1
         end
-        if prepCost > remainingGross then prepCost = remainingGross end
-        remainingGross = math.max(0, remainingGross - prepCost)
-        totalPrepCost = totalPrepCost + prepCost
+        step.materials = newMaterials
+        step.grossCost = math.max(0, (step.grossCost or step.cost or 0) - stepPrepTotalCost)
+        step.cost = plan.subtractVendorSell
+          and math.max(0, step.grossCost - (step.vendorRecovery or 0))
+          or step.grossCost
+      end
+      stepMeta[stepIdx] = true
+    end
+  end
 
+  if #globalOrdered == 0 then return plan end
+
+  -- Ensure topological dependency placement: if Prep A produces an input reagent of Prep B,
+  -- Prep A must be placed at or before Prep B's firstStepIdx and earlier in the prep bucket.
+  local prepByOutput = {}
+  for _, agg in ipairs(globalOrdered) do
+    if agg.outputItem and not prepByOutput[agg.outputItem] then
+      prepByOutput[agg.outputItem] = agg
+    end
+  end
+  for _ = 1, #globalOrdered do
+    local changed = false
+    for _, agg in ipairs(globalOrdered) do
+      local reagents = agg.recipe and agg.recipe[SPP.R.REAGENTS] or {}
+      for rIdx = 1, #reagents, 2 do
+        local dep = prepByOutput[reagents[rIdx]]
+        if dep and dep ~= agg and dep.firstStepIdx > agg.firstStepIdx then
+          dep.firstStepIdx = agg.firstStepIdx
+          dep.firstSkill = agg.firstSkill
+          changed = true
+        end
+      end
+    end
+    if not changed then break end
+  end
+
+  -- Group consolidated prep steps by their anchor stepIdx, preserving dependency order
+  local prepsBeforeStep = {}
+  for _, agg in ipairs(globalOrdered) do
+    prepsBeforeStep[agg.firstStepIdx] = prepsBeforeStep[agg.firstStepIdx] or {}
+    table.insert(prepsBeforeStep[agg.firstStepIdx], agg)
+  end
+
+  local expanded = {}
+  for stepIdx, step in ipairs(plan.steps) do
+    local bucket = prepsBeforeStep[stepIdx]
+    if bucket then
+      for _, prep in ipairs(bucket) do
         local wholeCrafts = math.max(1, math.ceil((prep.crafts or 0) - 0.001))
         local wholeInputs = {}
         local prepReagents = prep.recipe and prep.recipe[SPP.R.REAGENTS] or {}
@@ -1375,20 +1437,20 @@ expandPrepSteps = function(plan, options)
           wholeInputs[rItem] = (wholeInputs[rItem] or 0) + rQty * wholeCrafts
         end
         local wholeOutQty = wholeCrafts * ((prep.recipe and prep.recipe[SPP.R.OUTPUT_QTY]) or 1)
-
         local craftSecondsPerCast, craftTimeEstimated = getRecipeCraftTime(prep.recipe)
+        local prepForLabel = table.concat(prep.consumerNames or {}, ", ")
         table.insert(expanded, {
           recipe = prep.recipe,
           prep = true,
-          prepForName = consumerName,
+          prepForName = prepForLabel,
           prepOutputItem = prep.outputItem,
           prepOutputQty = wholeOutQty,
-          fromSkill = step.fromSkill,
-          toSkill = step.fromSkill,
+          fromSkill = prep.firstSkill or step.fromSkill,
+          toSkill = prep.firstSkill or step.fromSkill,
           expectedCrafts = wholeCrafts,
-          unitCost = wholeCrafts > 0 and (prepCost / wholeCrafts) or 0,
-          cost = prepCost,
-          grossCost = prepCost,
+          unitCost = wholeCrafts > 0 and (prep.allocatedCost / wholeCrafts) or 0,
+          cost = prep.allocatedCost,
+          grossCost = prep.allocatedCost,
           vendorRecovery = 0,
           materials = wholeInputs,
           craftSeconds = craftSecondsPerCast * wholeCrafts,
@@ -1396,24 +1458,11 @@ expandPrepSteps = function(plan, options)
           usedInventory = prep.usedInventory == true,
           acquisitionCost = 0
         })
-        if prep.outputItem then producedInChain[prep.outputItem] = true end
-      end
-
-      if #ordered > 0 and directMats then
-        local newMaterials = {}
-        mergeShopping(newMaterials, directMats)
-        if step.acquisitionItem then
-          newMaterials[step.acquisitionItem] = (newMaterials[step.acquisitionItem] or 0) + 1
-        end
-        step.materials = newMaterials
-        step.grossCost = math.max(0, (step.grossCost or step.cost or 0) - totalPrepCost)
-        step.cost = plan.subtractVendorSell
-          and math.max(0, step.grossCost - (step.vendorRecovery or 0))
-          or step.grossCost
       end
     end
     table.insert(expanded, step)
   end
+
   plan.steps = expanded
   return plan
 end
