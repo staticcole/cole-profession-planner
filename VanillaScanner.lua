@@ -727,12 +727,15 @@ function SPP.VanillaScanner:HandleEvent(event, arg1)
       if ColeProfessionPlannerDB then
         ColeProfessionPlannerDB.lastReplicateAt = currentTime()
       end
-      if self.eventFrame and self.eventFrame.SetScript then
-        self.eventFrame:SetScript("OnUpdate", function()
-          self:ProcessReplicateChunk()
-        end)
-      else
-        while self.fullScanActive do self:ProcessReplicateChunk() end
+      self:ProcessReplicateChunk()
+      if self.fullScanActive then
+        if self.eventFrame and self.eventFrame.SetScript then
+          self.eventFrame:SetScript("OnUpdate", function()
+            self:ProcessReplicateChunk()
+          end)
+        else
+          while self.fullScanActive do self:ProcessReplicateChunk() end
+        end
       end
     end
   elseif event == "AUCTION_ITEM_LIST_UPDATE" then
