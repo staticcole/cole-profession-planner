@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.62-tbc
+----------
+
+- Fixed Bags/bank and Alts/banks ignoring raw materials of decomposed intermediate crafts (such as Solid Stone in bags when crafting Solid Blasting Powder, cloth for bolts, or ore for smelting bars).
+- Buying raw materials into your bags and recalculating the route now immediately deducts them from the Shopping List and total cost, and marks affected Prep steps with the green "bags" indicator.
+
 0.9.61-tbc
 ----------
 

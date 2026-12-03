@@ -53,6 +53,103 @@ local function appendPrepOps(target, source)
   return target
 end
 
+local function consumeMaterialWithDecomp(itemId, quantity, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, visiting)
+  if quantity <= 0 then return 0, nil, false, 0, false end
+  visiting = visiting or {}
+  local remaining = SPP.Inventory:Consume(itemId, quantity, craftedTrial)
+  local consumedCrafted = quantity - remaining
+  local vendorClawback = 0
+  if trackVendor and consumedCrafted > 0 then
+    local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId) or 0
+    if sellPrice and sellPrice > 0 then
+      vendorClawback = vendorClawback + consumedCrafted * sellPrice
+    end
+  end
+  local afterInventory = SPP.Inventory:Consume(itemId, remaining, inventoryTrial)
+  local usedInventory = afterInventory < remaining
+  remaining = afterInventory
+  if remaining <= 0.0001 then
+    return 0, nil, usedInventory, vendorClawback, false
+  end
+
+  local choice, unitPrice
+  if not visiting[itemId] and SPP.Price and SPP.Price.GetChoice then
+    choice, unitPrice = SPP.Price:GetChoice(itemId, options)
+  else
+    unitPrice = SPP.Price:GetEffectivePrice(itemId, options, {})
+  end
+
+  if not visiting[itemId] and choice and choice.type == "recipe" and choice.recipe then
+    visiting[itemId] = true
+    local subRecipe = choice.recipe
+    local outQty = subRecipe[SPP.R.OUTPUT_QTY] or 1
+    local craftsNeeded = remaining / outQty
+    local subReagents = subRecipe[SPP.R.REAGENTS] or {}
+    local directInputs = {}
+    local subTotal, leafBoughtCost, subUsedInv, subClawback = 0, 0, false, 0
+    for idx = 1, #subReagents, 2 do
+      local reqItem = subReagents[idx]
+      local reqQty = craftsNeeded * (subReagents[idx + 1] or 1)
+      directInputs[reqItem] = (directInputs[reqItem] or 0) + reqQty
+      local childCost, missingItem, childUsedInv, childClawback, childIsPrep = consumeMaterialWithDecomp(
+        reqItem, reqQty, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, visiting
+      )
+      if not childCost then
+        visiting[itemId] = nil
+        return nil, missingItem
+      end
+      subTotal = subTotal + childCost
+      if not childIsPrep then leafBoughtCost = leafBoughtCost + childCost end
+      if childUsedInv then subUsedInv = true end
+      subClawback = subClawback + (childClawback or 0)
+    end
+    visiting[itemId] = nil
+    if prepOps then
+      table.insert(prepOps, {
+        recipe = subRecipe,
+        outputItem = itemId,
+        outputQty = remaining,
+        crafts = craftsNeeded,
+        inputs = directInputs,
+        boughtCost = leafBoughtCost,
+        usedInventory = subUsedInv
+      })
+    end
+    return subTotal, nil, usedInventory or subUsedInv, vendorClawback + subClawback, true
+  elseif not visiting[itemId] and choice and choice.type == "conversion" and choice.entry then
+    visiting[itemId] = true
+    local entry = choice.entry
+    local conversion = entry.conversion
+    local inputs = entry.reverse and conversion[6] or conversion[5]
+    local outputs = entry.reverse and conversion[5] or conversion[6]
+    local outQty = 1
+    for idx = 1, #outputs, 2 do
+      if outputs[idx] == itemId then outQty = outputs[idx + 1] break end
+    end
+    local subTotal, subUsedInv, subClawback = 0, false, 0
+    for idx = 1, #inputs, 2 do
+      local reqItem = inputs[idx]
+      local reqQty = remaining * (inputs[idx + 1] or 1) / outQty
+      local childCost, missingItem, childUsedInv, childClawback = consumeMaterialWithDecomp(
+        reqItem, reqQty, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, visiting
+      )
+      if not childCost then
+        visiting[itemId] = nil
+        return nil, missingItem
+      end
+      subTotal = subTotal + childCost
+      if childUsedInv then subUsedInv = true end
+      subClawback = subClawback + (childClawback or 0)
+    end
+    visiting[itemId] = nil
+    return subTotal, nil, usedInventory or subUsedInv, vendorClawback + subClawback, false
+  end
+
+  if not unitPrice then return nil, itemId end
+  shopping[itemId] = (shopping[itemId] or 0) + remaining
+  return unitPrice * remaining, nil, usedInventory, vendorClawback, false
+end
+
 local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options, intermediateOutputs, producedStock)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
@@ -65,23 +162,19 @@ local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, invento
   for index = 1, #reagents, 2 do
     local itemId = reagents[index]
     local required = reagents[index + 1] * expectedCrafts
-    local remaining = SPP.Inventory:Consume(itemId, required, craftedTrial)
-    local consumedCrafted = required - remaining
-    if trackVendor and consumedCrafted > 0 then
-      local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId) or 0
-      if sellPrice and sellPrice > 0 then
-        vendorClawback = vendorClawback + consumedCrafted * sellPrice
-      end
-    end
-    local afterInventory = SPP.Inventory:Consume(itemId, remaining, inventoryTrial)
-    if afterInventory < remaining then usedInventory = true end
-    remaining = afterInventory
-    if remaining > 0 then
-      local price = SPP.Price:GetEffectivePrice(itemId, options, {})
-      if not price then return nil, itemId end
-      total = total + price * remaining
-      directMaterials[itemId] = (directMaterials[itemId] or 0) + remaining
-      SPP.Price:AddShoppingMaterials(itemId, remaining, options, shopping, nil, prepOps)
+    local beforeCrafted = craftedTrial[itemId] or 0
+    local beforeInv = inventoryTrial[itemId] or 0
+    local directAvailable = beforeCrafted + beforeInv
+    local neededAfterDirect = math.max(0, required - directAvailable)
+    local itemCost, missingItem, itemUsedInv, itemClawback = consumeMaterialWithDecomp(
+      itemId, required, craftedTrial, inventoryTrial, options, shopping, prepOps, trackVendor, {}
+    )
+    if not itemCost then return nil, missingItem end
+    total = total + itemCost
+    if itemUsedInv then usedInventory = true end
+    vendorClawback = vendorClawback + (itemClawback or 0)
+    if neededAfterDirect > 0.0001 then
+      directMaterials[itemId] = (directMaterials[itemId] or 0) + neededAfterDirect
     end
   end
   local vendorRecovery = getRecipeVendorRecovery(recipe, expectedCrafts, options)
@@ -1229,6 +1322,8 @@ expandPrepSteps = function(plan, options)
           if existing then
             existing.crafts = existing.crafts + op.crafts
             existing.outputQty = existing.outputQty + (op.outputQty or 0)
+            existing.boughtCost = (existing.boughtCost or 0) + (op.boughtCost or 0)
+            existing.usedInventory = existing.usedInventory or (op.usedInventory == true)
             mergeShopping(existing.inputs, op.inputs)
           else
             local inputsCopy = {}
@@ -1238,6 +1333,8 @@ expandPrepSteps = function(plan, options)
               outputItem = op.outputItem,
               outputQty = op.outputQty or 0,
               crafts = op.crafts,
+              boughtCost = op.boughtCost,
+              usedInventory = op.usedInventory == true,
               inputs = inputsCopy
             }
             bySpell[spellId] = existing
@@ -1252,12 +1349,17 @@ expandPrepSteps = function(plan, options)
       local consumerName = step.recipe and SPP.Data:GetRecipeName(step.recipe) or ""
 
       for _, prep in ipairs(ordered) do
-        local prepCost = 0
-        for itemId, qty in pairs(prep.inputs or {}) do
-          if not producedInChain[itemId] then
-            local unit = SPP.Price:GetEffectivePrice(itemId, priceOpts, {})
-            if unit and unit > 0 then
-              prepCost = prepCost + unit * qty
+        local prepCost
+        if prep.boughtCost ~= nil then
+          prepCost = prep.boughtCost
+        else
+          prepCost = 0
+          for itemId, qty in pairs(prep.inputs or {}) do
+            if not producedInChain[itemId] then
+              local unit = SPP.Price:GetEffectivePrice(itemId, priceOpts, {})
+              if unit and unit > 0 then
+                prepCost = prepCost + unit * qty
+              end
             end
           end
         end
@@ -1291,7 +1393,7 @@ expandPrepSteps = function(plan, options)
           materials = wholeInputs,
           craftSeconds = craftSecondsPerCast * wholeCrafts,
           craftTimeEstimated = craftTimeEstimated,
-          usedInventory = false,
+          usedInventory = prep.usedInventory == true,
           acquisitionCost = 0
         })
         if prep.outputItem then producedInChain[prep.outputItem] = true end
