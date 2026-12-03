@@ -1,4 +1,4 @@
-SPP.Price = SPP.Price or { cache = {}, craftCache = {}, choiceCache = {} }
+SPP.Price = SPP.Price or { cache = {}, craftCache = {}, choiceCache = {}, craftBuckets = {}, choiceBuckets = {} }
 local CALLER = "ColeProfessionPlanner"
 local AH_CUT = 0.05
 local BULK_CRAFT_SAVINGS_THRESHOLD = 0.15
@@ -19,10 +19,17 @@ local function reliableBulkProvider(provider)
   return provider == "Auctionator (quantity)" or provider == "Manual"
 end
 
-function SPP.Price:ClearCache()
-  wipe(self.cache)
+function SPP.Price:ClearCraftCache()
   wipe(self.craftCache)
   wipe(self.choiceCache)
+  if self.craftBuckets then wipe(self.craftBuckets) else self.craftBuckets = {} end
+  if self.choiceBuckets then wipe(self.choiceBuckets) else self.choiceBuckets = {} end
+end
+
+function SPP.Price:ClearCache()
+  wipe(self.cache)
+  self.outputThresholds = nil
+  self:ClearCraftCache()
 end
 
 function SPP.Price:GetAuctionPrice(itemId)
@@ -197,31 +204,116 @@ function SPP.Price:GetRecipeProfit(recipe, options)
   }
 end
 
-local function professionOptionKey(options)
-  if options.professionKey and not options.activeSkill then return options.professionKey end
+local function getOutputLearnThresholds(profession)
+  SPP.Price.outputThresholds = SPP.Price.outputThresholds or {}
+  local cached = SPP.Price.outputThresholds[profession]
+  if cached then return cached end
+  local seen, list = {}, {}
+  for _, recipeList in pairs((SPP.Data and SPP.Data.outputs) or {}) do
+    for _, recipe in ipairs(recipeList) do
+      if recipe[SPP.R.PROFESSION] == profession then
+        local learn = recipe[SPP.R.LEARN] or 1
+        if not seen[learn] then
+          seen[learn] = true
+          table.insert(list, learn)
+        end
+      end
+    end
+  end
+  table.sort(list)
+  SPP.Price.outputThresholds[profession] = list
+  return list
+end
+
+local function snapRankToOutputThreshold(profession, rank)
+  if type(rank) ~= "number" then return rank end
+  local thresholds = getOutputLearnThresholds(profession)
+  local snapped = 0
+  for i = 1, #thresholds do
+    if thresholds[i] <= rank then
+      snapped = thresholds[i]
+    else
+      break
+    end
+  end
+  return snapped
+end
+
+local function getContextKey(options)
+  local maxExp = options.maxExpansion or 3
+  local maxPhase = options.maxPhase or 9
+  local acqVer = options._acquiredVersion or 0
+  local activeProf = options.activeProfession
+  local activeSkill = options.activeSkill
   if not options.availableProfessions then
-    return "all"
+    return maxExp .. ":" .. maxPhase .. ":all:" .. acqVer
+  end
+  local effectiveActiveRank
+  if activeProf and type(activeSkill) == "number" then
+    local baseRank = (options.professionRanks and options.professionRanks[activeProf]) or 0
+    effectiveActiveRank = snapRankToOutputThreshold(activeProf, math.max(activeSkill, baseRank))
+  end
+  if options._ctxKey
+    and options._ctxExp == maxExp
+    and options._ctxPhase == maxPhase
+    and options._ctxAcqVer == acqVer
+    and options._ctxActiveProf == activeProf
+    and options._ctxActiveRank == effectiveActiveRank
+    and options._ctxAvailRef == options.availableProfessions then
+    return options._ctxKey
   end
   local names = {}
   local ranks = options.professionRanks
   for profession, available in pairs(options.availableProfessions) do
     if available then
       local rank = ranks and ranks[profession]
-      if options.activeProfession == profession and type(options.activeSkill) == "number" then
-        rank = math.max(options.activeSkill, rank or 0)
+      if activeProf == profession and effectiveActiveRank ~= nil then
+        rank = effectiveActiveRank
+      elseif rank ~= nil then
+        rank = snapRankToOutputThreshold(profession, rank)
       end
       table.insert(names, rank ~= nil and (profession .. ":" .. tostring(rank)) or profession)
     end
   end
   table.sort(names)
-  local key = table.concat(names, ",")
-  if not options.activeSkill then options.professionKey = key end
+  local profKey = table.concat(names, ",")
+  if not activeSkill then options.professionKey = profKey end
+  local key = maxExp .. ":" .. maxPhase .. ":" .. acqVer .. ":" .. profKey
+  options._ctxKey = key
+  options._ctxExp = maxExp
+  options._ctxPhase = maxPhase
+  options._ctxAcqVer = acqVer
+  options._ctxActiveProf = activeProf
+  options._ctxActiveRank = effectiveActiveRank
+  options._ctxAvailRef = options.availableProfessions
   return key
 end
 
-local function priceChoiceKey(itemId, options)
-  return itemId .. ":" .. tostring(options.maxExpansion or 3) .. ":" .. tostring(options.maxPhase or 9)
-    .. ":" .. professionOptionKey(options)
+function SPP.Price:GetContextKey(options)
+  return getContextKey(options or {})
+end
+
+local function getPriceBuckets(self, options)
+  local ctxKey = getContextKey(options)
+  local craftBuckets = self.craftBuckets
+  if not craftBuckets then
+    craftBuckets = {}
+    self.craftBuckets = craftBuckets
+  end
+  local choiceBuckets = self.choiceBuckets
+  if not choiceBuckets then
+    choiceBuckets = {}
+    self.choiceBuckets = choiceBuckets
+  end
+  local craftBucket = craftBuckets[ctxKey]
+  local choiceBucket = choiceBuckets[ctxKey]
+  if not craftBucket then
+    craftBucket = {}
+    choiceBucket = {}
+    craftBuckets[ctxKey] = craftBucket
+    choiceBuckets[ctxKey] = choiceBucket
+  end
+  return craftBucket, choiceBucket
 end
 
 function SPP.Price:CanCraftRecipe(recipe, options)
@@ -275,8 +367,9 @@ end
 function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   options = options or {}
   visiting = visiting or {}
-  local key = priceChoiceKey(itemId, options)
-  if self.craftCache[key] ~= nil then return self.craftCache[key] or nil, false end
+  local craftBucket, choiceBucket = getPriceBuckets(self, options)
+  local cached = craftBucket[itemId]
+  if cached ~= nil then return cached or nil, false end
   if visiting[itemId] then return self:GetUnitPrice(itemId), true end
   visiting[itemId] = true
 
@@ -333,26 +426,28 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   visiting[itemId] = nil
   local isRoot = next(visiting) == nil
   if not dependedOnCycle or isRoot then
-    self.craftCache[key] = best or false
-    self.choiceCache[key] = choice or false
+    craftBucket[itemId] = best or false
+    choiceBucket[itemId] = choice or false
   end
   return best, dependedOnCycle and not isRoot
 end
 
 function SPP.Price:GetChoice(itemId, options)
   options = options or {}
-  local key = priceChoiceKey(itemId, options)
+  local craftBucket, choiceBucket = getPriceBuckets(self, options)
+  local cachedPrice = craftBucket[itemId]
+  if cachedPrice ~= nil then
+    return choiceBucket[itemId] or nil, cachedPrice or nil
+  end
   local price = self:GetEffectivePrice(itemId, options, {})
-  return self.choiceCache[key], price
+  return choiceBucket[itemId] or nil, price
 end
 
 function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, visiting, prepOps)
   options = options or {}
   shopping = shopping or {}
   visiting = visiting or {}
-  local key = priceChoiceKey(itemId, options)
-  self:GetEffectivePrice(itemId, options, {})
-  local choice = self.choiceCache[key]
+  local choice = self:GetChoice(itemId, options)
   if visiting[itemId] or not choice or choice.type == "buy" then
     shopping[itemId] = (shopping[itemId] or 0) + quantity
     return shopping
