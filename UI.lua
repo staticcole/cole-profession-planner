@@ -187,7 +187,17 @@ local function formatStepMaterials(step)
     return T("No smelting skill-up in this range — gather ore veins in the world")
   end
   local parts = {}
-  if step and step.acquisitionKind == "trainer" then
+  if step and step.prep then
+    local prepProf = step.recipe and step.recipe[SPP.R.PROFESSION]
+    local planProf = SPP.UI and SPP.UI.plan and SPP.UI.plan.profession
+    if prepProf and planProf and prepProf ~= planProf then
+      local profName = SPP.Client and SPP.Client.GetProfessionDisplayName
+        and SPP.Client:GetProfessionDisplayName(prepProf) or prepProf
+      table.insert(parts, T("PREP (%s)", profName))
+    else
+      table.insert(parts, T("PREP CRAFT"))
+    end
+  elseif step and step.acquisitionKind == "trainer" then
     table.insert(parts, T("TRAIN RECIPE"))
   elseif step and step.acquisitionKind == "owned" then
     table.insert(parts, T("LEARN %s", SPP.Data:GetItemName(step.recipeItem)))
@@ -1337,6 +1347,36 @@ function SPP.UI:CreatePlanRow(parent, index)
       GameTooltip:Show()
       return
     end
+    if self.step.prep then
+      local prepProf = self.step.recipe and self.step.recipe[SPP.R.PROFESSION]
+      local profName = prepProf and SPP.Client and SPP.Client.GetProfessionDisplayName
+        and SPP.Client:GetProfessionDisplayName(prepProf) or prepProf or ""
+      GameTooltip:SetText(SPP.Data:GetRecipeName(self.step.recipe), 0.55, 0.9, 1)
+      if self.step.prepForName and self.step.prepForName ~= "" then
+        GameTooltip:AddLine(T("Intermediate prep craft for %s", self.step.prepForName), 0.85, 0.92, 1, true)
+      end
+      if profName ~= "" then
+        GameTooltip:AddDoubleLine(T("Profession"), profName, 0.7, 0.8, 1, 1, 1, 1)
+      end
+      GameTooltip:AddDoubleLine(T("Expected crafts"), string.format("%.1f", self.step.expectedCrafts or 0), 0.7, 0.8, 1, 1, 1, 1)
+      if self.step.prepOutputItem and (self.step.prepOutputQty or 0) > 0 then
+        GameTooltip:AddDoubleLine(T("Produces"), SPP.Data:GetItemName(self.step.prepOutputItem) .. " x" .. formatQuantity(self.step.prepOutputQty), 0.7, 0.8, 1, 0.55, 1, 0.65)
+      end
+      GameTooltip:AddDoubleLine(T("Craft time"), formatDuration(self.step.craftSeconds, self.step.craftTimeEstimated), 0.7, 0.8, 1, 1, 1, 1)
+      GameTooltip:AddLine(" ")
+      GameTooltip:AddLine(T("Materials for this prep step"), 1, 0.82, 0)
+      local prepMats = getStepMaterialRows(self.step)
+      for _, material in ipairs(prepMats) do
+        GameTooltip:AddDoubleLine(material.name, "x" .. formatQuantity(material.quantity), 0.9, 0.9, 0.9, 1, 1, 1)
+      end
+      local myProfs = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions() or {}
+      if prepProf and myProfs[prepProf] then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(T("Click to open %s at this recipe.", profName), 0.45, 0.9, 1, true)
+      end
+      GameTooltip:Show()
+      return
+    end
     GameTooltip:SetText(SPP.Data:GetRecipeName(self.step.recipe), 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Skill"), self.step.fromSkill .. " - " .. self.step.toSkill, 0.7, 0.8, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(T("Expected crafts"), string.format("%.1f", self.step.expectedCrafts), 0.7, 0.8, 1, 1, 1, 1)
@@ -1426,6 +1466,11 @@ function SPP.UI:CreatePlanRow(parent, index)
   row:SetScript("OnLeave", function() GameTooltip:Hide() end)
   row:SetScript("OnClick", function(self)
     if not self.step then return end
+    if self.step.prep and self.step.recipe then
+      local ok, message = SPP.UI:OpenProfessionRecipe(self.step.recipe)
+      if not ok and message then print("|cff75c94fCole:|r " .. message) end
+      return
+    end
     if self.step.rankUnlock and self.step.unlockInfo and SPP.Map then
       local sources = self.step.unlockInfo.sources or {}
       local ok, message
@@ -3559,12 +3604,26 @@ function SPP.UI:UpdatePlanRows()
     if not step then row:Hide() else
       row.step = step
       row:Show()
-      row.skill:SetText(step.rankUnlock
-        and tostring(step.fromSkill)
-        or (step.mandatory and (step.skillGain or 0) == 0
-          and T("%d craft", step.fromSkill)
-          or (step.fromSkill .. " - " .. step.toSkill)))
-      if step.rankUnlock and step.unlockInfo then
+      row.skill:SetText(step.prep
+        and T("Prep")
+        or (step.rankUnlock
+          and tostring(step.fromSkill)
+          or (step.mandatory and (step.skillGain or 0) == 0
+            and T("%d craft", step.fromSkill)
+            or (step.fromSkill .. " - " .. step.toSkill))))
+      if step.prep then
+        row.skill:SetTextColor(0.45, 0.88, 1)
+        row.name:SetText(SPP.Data:GetRecipeName(step.recipe))
+        row.name:SetTextColor(0.68, 0.92, 1)
+        row.icon:SetTexture(recipeIcon(step.recipe))
+        if row.accent then row.accent:SetVertexColor(0.25, 0.78, 0.95, 0.95) end
+        row.materials:SetText(formatStepMaterials(step))
+        row.crafts:SetText(string.format("%.1f", step.expectedCrafts or 0))
+        row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
+        row.cost:SetText((step.cost or 0) > 0 and formatTooltipCoins(step.cost) or "|cff888888—|r")
+        row.flags:SetText("|cff60d8ff" .. T("prep") .. "|r")
+      elseif step.rankUnlock and step.unlockInfo then
+        row.skill:SetTextColor(1, 0.82, 0.25)
         local unlock = step.unlockInfo
         row.name:SetText(T("Unlock %s (%d-%d)", T(unlock.tier), unlock.cap, unlock.nextCap))
         row.name:SetTextColor(1, 0.85, 0.25)
@@ -3576,6 +3635,7 @@ function SPP.UI:UpdatePlanRows()
         row.cost:SetText("|cff888888—|r")
         row.flags:SetText("|cff70d8ff" .. T("trainer") .. "|r")
       elseif step.gathering then
+        row.skill:SetTextColor(1, 0.82, 0.25)
         row.name:SetText(T("Mine ore veins"))
         row.name:SetTextColor(0.55, 0.85, 1)
         row.icon:SetTexture(PROFESSION_ICONS.mining)
@@ -3586,6 +3646,7 @@ function SPP.UI:UpdatePlanRows()
         row.cost:SetText("|cff888888—|r")
         row.flags:SetText("|cff70b8ff" .. T("gather") .. "|r")
       else
+        row.skill:SetTextColor(1, 0.82, 0.25)
         row.name:SetText(SPP.Data:GetRecipeName(step.recipe))
         row.name:SetTextColor(1, 1, 1)
         row.icon:SetTexture(recipeIcon(step.recipe))

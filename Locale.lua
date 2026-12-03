@@ -633,7 +633,18 @@ local RU = {
   ["Recipe must be purchased / obtained"] = "Рецепт нужно купить или добыть",
   ["Scroll is in your bags"] = "Свиток уже в сумках",
   ["Click to open %s at this recipe."] = "Клик — открыть %s на этом рецепте.",
-  ["No recipe selected"] = "Рецепт не выбран"
+  ["No recipe selected"] = "Рецепт не выбран",
+  ["Prep"] = "Подгот.",
+  ["prep"] = "подгот.",
+  ["PREP CRAFT"] = "ПОДГОТОВКА",
+  ["PREP (%s)"] = "ПОДГОТ. (%s)",
+  ["Intermediate prep craft for %s"] = "Подготовка реагента для «%s»",
+  ["Produces"] = "Создаёт",
+  ["Materials for this prep step"] = "Материалы для подготовки",
+  ["Prep | ~%d craft"] = "Подгот. | ~%d крафт",
+  ["Prep | ~%d crafts"] = "Подгот. | ~%d крафтов",
+  ["Craft intermediate for %s"] = "Скрафтить реагент для «%s»",
+  ["Craft intermediate reagent first"] = "Сначала скрафтить промежуточный реагент"
 }
 
 local function detectClientLanguage()

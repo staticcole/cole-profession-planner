@@ -44,10 +44,21 @@ local function getRecipeVendorRecovery(recipe, expectedCrafts, options)
   return expectedCrafts * (recipe[SPP.R.OUTPUT_QTY] or 1) * sellPrice
 end
 
+local function appendPrepOps(target, source)
+  if not source or #source == 0 then return target end
+  target = target or {}
+  for _, op in ipairs(source) do
+    table.insert(target, op)
+  end
+  return target
+end
+
 local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, inventoryStock, options, intermediateOutputs, producedStock)
   local craftedTrial = SPP.Inventory:Copy(craftedStock)
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
+  local directMaterials = {}
+  local prepOps = {}
   local reagents = recipe[SPP.R.REAGENTS]
   local total, usedInventory, vendorClawback = 0, false, 0
   local trackVendor = options and options.subtractVendorSell == true
@@ -69,7 +80,8 @@ local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, invento
       local price = SPP.Price:GetEffectivePrice(itemId, options, {})
       if not price then return nil, itemId end
       total = total + price * remaining
-      SPP.Price:AddShoppingMaterials(itemId, remaining, options, shopping)
+      directMaterials[itemId] = (directMaterials[itemId] or 0) + remaining
+      SPP.Price:AddShoppingMaterials(itemId, remaining, options, shopping, nil, prepOps)
     end
   end
   local vendorRecovery = getRecipeVendorRecovery(recipe, expectedCrafts, options)
@@ -95,7 +107,7 @@ local function recipeCostWithStock(recipe, expectedCrafts, craftedStock, invento
       end
     end
   end
-  return total, nil, craftedTrial, inventoryTrial, shopping, usedInventory, netVendorDelta, scoredCost
+  return total, nil, craftedTrial, inventoryTrial, shopping, usedInventory, netVendorDelta, scoredCost, directMaterials, prepOps
 end
 
 local function addRecipeOutput(recipe, expectedCrafts, stock)
@@ -116,6 +128,8 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
   local producedTrial = producedStock and SPP.Inventory:Copy(producedStock) or nil
   local inventoryTrial = SPP.Inventory:Copy(inventoryStock)
   local shopping = {}
+  local directMaterials = {}
+  local prepOps = {}
   local totalGross, totalScored, totalVendorDelta, expectedCrafts, covered, usedInventory = 0, 0, 0, 0, 0, false
   local limit = blockLimit or BLOCK_SKILL_POINTS
   local lastSkill = math.min(targetSkill - 1, skill + limit - 1)
@@ -123,7 +137,7 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
     local chance = SPP.Data:GetSkillupChance(recipe, futureSkill)
     if chance <= 0 then break end
     local crafts = 1 / chance
-    local grossCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta, scoredCost =
+    local grossCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta, scoredCost, stepDirect, stepPrep =
       recipeCostWithStock(recipe, crafts, craftedTrial, inventoryTrial, options, intermediateOutputs, producedTrial)
     if not grossCost then return nil, missingItem end
     totalGross = totalGross + grossCost
@@ -134,6 +148,8 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
     craftedTrial = nextCrafted
     inventoryTrial = nextInventory
     mergeShopping(shopping, stepShopping)
+    mergeShopping(directMaterials, stepDirect)
+    appendPrepOps(prepOps, stepPrep)
     usedInventory = usedInventory or stepUsedInventory
     addRecipeOutput(recipe, crafts, craftedTrial)
     if producedTrial then addRecipeOutput(recipe, crafts, producedTrial) end
@@ -151,6 +167,8 @@ local function evaluateRecipeBlock(recipe, skill, targetSkill, craftedStock, inv
     craftedStock = craftedTrial,
     inventoryStock = inventoryTrial,
     shopping = shopping,
+    directMaterials = directMaterials,
+    prepOps = prepOps,
     usedInventory = usedInventory
   }
 end
@@ -689,6 +707,8 @@ function SPP.Planner:BuildPriceScan(profession, startSkill, targetSkill, options
   return buildPriceScan(profession, startSkill, targetSkill, options, refreshShopping)
 end
 
+local expandPrepSteps
+
 function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   options = options or {}
   local routeMode = options.routeMode == "fast" and "fast" or "economy"
@@ -764,7 +784,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
             profession, startSkill, targetSkill, options, refreshShopping, { [missingRecipeItem] = true }
           ) or nil
       end
-      local reagentCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta =
+      local reagentCost, missingItem, nextCrafted, nextInventory, stepShopping, stepUsedInventory, vendorDelta, _, stepDirect, stepPrep =
         recipeCostWithStock(mandatoryRecipe, 1, craftedStock, inventoryStock, options)
       if not reagentCost then
         return nil, T("Missing price for required progression material: %s", SPP.Data:GetItemName(missingItem)),
@@ -800,6 +820,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         grossCost = stepGross,
         vendorRecovery = stepVendorDelta,
         materials = stepMaterials,
+        _directMaterials = stepDirect,
+        _prepOps = stepPrep,
         craftSeconds = craftSeconds,
         craftTimeEstimated = craftTimeEstimated,
         usedInventory = stepUsedInventory,
@@ -856,7 +878,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
                 expectedCrafts = block.expectedCrafts, covered = block.covered,
                 craftCost = block.reagentCost / block.expectedCrafts,
                 craftedStock = block.craftedStock, inventoryStock = block.inventoryStock,
-                shopping = block.shopping, usedInventory = block.usedInventory,
+                shopping = block.shopping, directMaterials = block.directMaterials, prepOps = block.prepOps,
+                usedInventory = block.usedInventory,
                 acquisitionItem = acquisitionItem, acquisitionCost = acquisitionCost,
                 acquisitionKind = acquisitionKind, recipeItem = recipeItem,
                 score = rawScore, effectiveScore = effectiveScore,
@@ -1045,12 +1068,17 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       previous.craftSeconds = previous.craftSeconds + blockCraftSeconds
       previous.craftTimeEstimated = previous.craftTimeEstimated or craftTimeEstimated
       mergeShopping(previous.materials, stepMaterials)
+      previous._directMaterials = previous._directMaterials or {}
+      mergeShopping(previous._directMaterials, best.directMaterials)
+      previous._prepOps = appendPrepOps(previous._prepOps, best.prepOps)
       previous.usedInventory = previous.usedInventory or best.usedInventory
       previous.acquisitionItem = previous.acquisitionItem or best.acquisitionItem
       previous.acquisitionKind = previous.acquisitionKind or best.acquisitionKind
       previous.acquisitionCost = (previous.acquisitionCost or 0) + (best.acquisitionCost or 0)
       previous.recipeItem = previous.recipeItem or best.recipeItem
     else
+      local stepDirect = {}
+      mergeShopping(stepDirect, best.directMaterials)
       table.insert(steps, {
         recipe = best.recipe,
         fromSkill = skill,
@@ -1061,6 +1089,8 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         grossCost = best.grossCost,
         vendorRecovery = best.vendorDelta,
         materials = stepMaterials,
+        _directMaterials = stepDirect,
+        _prepOps = appendPrepOps({}, best.prepOps),
         craftSeconds = blockCraftSeconds,
         craftTimeEstimated = craftTimeEstimated,
         usedInventory = best.usedInventory,
@@ -1172,8 +1202,108 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
 
     bestPlan.routeMode = "economy"
     bestPlan.selection = selectionText
-    return bestPlan
+    return expandPrepSteps(bestPlan, options)
   end
+  if not options._skipCrossCheck then
+    return expandPrepSteps(plan, options)
+  end
+  return plan
+end
+
+expandPrepSteps = function(plan, options)
+  if not plan or not plan.steps or #plan.steps == 0 then return plan end
+  local expanded = {}
+  local priceOpts = options or {}
+  for _, step in ipairs(plan.steps) do
+    local rawOps = step._prepOps
+    local directMats = step._directMaterials
+    step._prepOps = nil
+    step._directMaterials = nil
+    if not step.rankUnlock and not step.gathering and rawOps and #rawOps > 0 then
+      local ordered = {}
+      local bySpell = {}
+      for _, op in ipairs(rawOps) do
+        local spellId = op.recipe and op.recipe[SPP.R.SPELL]
+        if spellId and (op.crafts or 0) > 0.001 then
+          local existing = bySpell[spellId]
+          if existing then
+            existing.crafts = existing.crafts + op.crafts
+            existing.outputQty = existing.outputQty + (op.outputQty or 0)
+            mergeShopping(existing.inputs, op.inputs)
+          else
+            local inputsCopy = {}
+            mergeShopping(inputsCopy, op.inputs)
+            existing = {
+              recipe = op.recipe,
+              outputItem = op.outputItem,
+              outputQty = op.outputQty or 0,
+              crafts = op.crafts,
+              inputs = inputsCopy
+            }
+            bySpell[spellId] = existing
+            table.insert(ordered, existing)
+          end
+        end
+      end
+
+      local producedInChain = {}
+      local totalPrepCost = 0
+      local remainingGross = math.max(0, (step.grossCost or step.cost or 0) - (step.acquisitionCost or 0))
+      local consumerName = step.recipe and SPP.Data:GetRecipeName(step.recipe) or ""
+
+      for _, prep in ipairs(ordered) do
+        local prepCost = 0
+        for itemId, qty in pairs(prep.inputs or {}) do
+          if not producedInChain[itemId] then
+            local unit = SPP.Price:GetEffectivePrice(itemId, priceOpts, {})
+            if unit and unit > 0 then
+              prepCost = prepCost + unit * qty
+            end
+          end
+        end
+        if prepCost > remainingGross then prepCost = remainingGross end
+        remainingGross = math.max(0, remainingGross - prepCost)
+        totalPrepCost = totalPrepCost + prepCost
+
+        local craftSecondsPerCast, craftTimeEstimated = getRecipeCraftTime(prep.recipe)
+        table.insert(expanded, {
+          recipe = prep.recipe,
+          prep = true,
+          prepForName = consumerName,
+          prepOutputItem = prep.outputItem,
+          prepOutputQty = prep.outputQty,
+          fromSkill = step.fromSkill,
+          toSkill = step.fromSkill,
+          expectedCrafts = prep.crafts,
+          unitCost = prep.crafts > 0 and (prepCost / prep.crafts) or 0,
+          cost = prepCost,
+          grossCost = prepCost,
+          vendorRecovery = 0,
+          materials = prep.inputs,
+          craftSeconds = craftSecondsPerCast * prep.crafts,
+          craftTimeEstimated = craftTimeEstimated,
+          usedInventory = false,
+          acquisitionCost = 0
+        })
+        if prep.outputItem then producedInChain[prep.outputItem] = true end
+      end
+
+      if #ordered > 0 and directMats then
+        local newMaterials = {}
+        mergeShopping(newMaterials, directMats)
+        if step.acquisitionItem then
+          newMaterials[step.acquisitionItem] = (newMaterials[step.acquisitionItem] or 0) + 1
+        end
+        step.materials = newMaterials
+        step.grossCost = math.max(0, (step.grossCost or step.cost or 0) - totalPrepCost)
+        step.cost = plan.subtractVendorSell
+          and math.max(0, step.grossCost - (step.vendorRecovery or 0))
+          or step.grossCost
+      end
+    end
+    table.insert(expanded, step)
+  end
+  plan.steps = expanded
   return plan
 end
 
@@ -1234,6 +1364,10 @@ function SPP.Planner:SerializePlan(plan)
       gathering = step.gathering == true or nil,
       rankUnlock = step.rankUnlock == true or nil,
       unlockCap = step.unlockCap,
+      prep = step.prep == true or nil,
+      prepForName = step.prepForName,
+      prepOutputItem = step.prepOutputItem,
+      prepOutputQty = step.prepOutputQty,
       skillGain = step.skillGain
     })
   end
@@ -1301,6 +1435,7 @@ function SPP.Planner:RestorePlan(saved)
       table.insert(plan.steps, createMiningGatherStep(savedStep.fromSkill, savedStep.toSkill))
     else
     local recipe = recipesBySpell[savedStep.spellId]
+      or (SPP.Data and SPP.Data.GetRecipeBySpellId and SPP.Data:GetRecipeBySpellId(savedStep.spellId))
     if not recipe then return nil end
     table.insert(plan.steps, {
       recipe = recipe,
@@ -1318,6 +1453,10 @@ function SPP.Planner:RestorePlan(saved)
       acquisitionCost = savedStep.acquisitionCost or 0,
       recipeItem = savedStep.recipeItem,
       mandatory = savedStep.mandatory,
+      prep = savedStep.prep == true or nil,
+      prepForName = savedStep.prepForName,
+      prepOutputItem = savedStep.prepOutputItem,
+      prepOutputQty = savedStep.prepOutputQty,
       skillGain = savedStep.skillGain ~= nil and savedStep.skillGain
         or math.max(0, (savedStep.toSkill or savedStep.fromSkill or 0) - (savedStep.fromSkill or 0))
     })

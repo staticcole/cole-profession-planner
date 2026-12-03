@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.59-tbc
+----------
+
+- Added explicit intermediate "Prep" steps right inside the Leveling Route and docked Leveling Guide whenever the planner buys raw materials to craft an intermediate reagent (such as crafting Solid Blasting Powder from Solid Stone before Hi-Impact Mithril Slugs, bolts from cloth, or smelting bars from ore).
+- Main leveling steps now always display their exact in-game recipe reagents instead of hiding raw decomposed materials inside them, while keeping the Shopping List and total cost identical with zero double-counting.
+- Clicking a Prep step opens the profession directly to that intermediate recipe, and the docked Leveling Guide automatically steps through the prep craft first while raw materials are in your bags before advancing to the main craft.
+
 0.9.58-tbc
 ----------
 
