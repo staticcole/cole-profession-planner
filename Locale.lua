@@ -644,7 +644,16 @@ local RU = {
   ["Prep | ~%d craft"] = "Подгот. | ~%d крафт",
   ["Prep | ~%d crafts"] = "Подгот. | ~%d крафтов",
   ["Craft intermediate for %s"] = "Скрафтить реагент для «%s»",
-  ["Craft intermediate reagent first"] = "Сначала скрафтить промежуточный реагент"
+  ["Craft intermediate reagent first"] = "Сначала скрафтить промежуточный реагент",
+  ["Prices are outdated (last scan: %d day ago)."] = "Цены устаревшие (последний скан: %d дн. назад).",
+  ["Prices are outdated (last scan: %d days ago)."] = "Цены устаревшие (последний скан: %d дн. назад).",
+  ["Prices are outdated (last scan: %dh ago)."] = "Цены устаревшие (последний скан: %d ч. назад).",
+  ["outdated"] = "устар.",
+  ["%d rows"] = "%d лотов",
+  ["fast AH dump..."] = "быстрый скан АХ...",
+  ["Fast full AH scan started..."] = "Запущен быстрый полный скан аукциона...",
+  ["fast AH scan on cooldown"] = "быстрый скан на кулдауне",
+  ["Blizzard Auction House browse API is unavailable"] = "API обзора аукциона Blizzard недоступен"
 }
 
 local function detectClientLanguage()
