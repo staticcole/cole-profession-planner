@@ -97,6 +97,28 @@ function SPP.Price:GetPlanAuctionAge(plan)
   return usesAuction, oldest
 end
 
+function SPP.Price:GetPlanAuctionAgeSeconds(plan)
+  local usesAuction, oldestSeconds = false, nil
+  for itemId in pairs(plan and plan.shopping or {}) do
+    local _, provider = self:GetUnitPrice(itemId)
+    if provider and (provider:find("Auctionator", 1, true) or provider == "Blizzard AH" or provider == "Cole AH Scan") then
+      usesAuction = true
+      local ageSec
+      if provider == "Auctionator (quantity)" then
+        ageSec = 0
+      elseif provider == "Blizzard AH" or provider == "Cole AH Scan" then
+        ageSec = SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPriceAgeSeconds
+          and SPP.VanillaScanner:GetStoredPriceAgeSeconds(itemId) or 0
+      else
+        local ageDays = self:GetAuctionAge(itemId)
+        ageSec = ageDays and (ageDays * 86400) or 0
+      end
+      if ageSec and (not oldestSeconds or ageSec > oldestSeconds) then oldestSeconds = ageSec end
+    end
+  end
+  return usesAuction, oldestSeconds
+end
+
 function SPP.Price:GetUnitPrice(itemId)
   local vendor, discountPct = SPP.Data:GetDiscountedVendorPrice(itemId)
   if validPrice(vendor) then

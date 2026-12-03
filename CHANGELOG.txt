@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.61-tbc
+----------
+
+- Removed the 24-hour expiration on scanned Auction House prices: prices from your last AH scan now remain available indefinitely until replaced by a newer scan.
+- Added clear outdated-price indicators when building a route with older scan data (6h+ or 1d+): shows an "(outdated)" tag on Estimated Cost plus the scan age notice under the route and shopping list.
+- Significantly sped up Full AH scanning on WoW Forever by using Blizzard's fast single-shot ReplicateItems dump first (2,500 listings/frame) with automatic seamless fallback to BrowseQuery whenever ReplicateItems is on its 15-minute cooldown.
+
 0.9.60-tbc
 ----------
 

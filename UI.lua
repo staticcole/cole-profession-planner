@@ -1864,17 +1864,31 @@ function SPP.UI:ShowRecipeOptions(focusRecipe)
   return frame
 end
 
+local STALE_SCAN_WARNING_SECONDS = 6 * 60 * 60
+
 function SPP.UI:GetPlanPriceFreshness(plan, now)
   if not plan or plan.priceDiscovery then return false end
-  local usesAuction, auctionAgeDays = SPP.Price:GetPlanAuctionAge(plan)
+  local usesAuction, oldestSeconds
+  if SPP.Price and SPP.Price.GetPlanAuctionAgeSeconds then
+    usesAuction, oldestSeconds = SPP.Price:GetPlanAuctionAgeSeconds(plan)
+  else
+    local ageDays
+    usesAuction, ageDays = SPP.Price:GetPlanAuctionAge(plan)
+    oldestSeconds = ageDays and (ageDays * 86400) or nil
+  end
   if not usesAuction then return false end
-  if auctionAgeDays and auctionAgeDays >= 1 then
-    return true, T(auctionAgeDays == 1 and "Auctionator prices are at least %d day old." or "Auctionator prices are at least %d days old.", auctionAgeDays)
+  if oldestSeconds and oldestSeconds >= 86400 then
+    local days = math.floor(oldestSeconds / 86400)
+    return true, T(days == 1 and "Prices are outdated (last scan: %d day ago)." or "Prices are outdated (last scan: %d days ago).", days), oldestSeconds
+  end
+  if oldestSeconds and oldestSeconds >= STALE_SCAN_WARNING_SECONDS then
+    local hours = math.floor(oldestSeconds / 3600)
+    return true, T("Prices are outdated (last scan: %dh ago).", hours), oldestSeconds
   end
   local calculatedAt = plan.calculatedAt or 0
   local elapsed = calculatedAt > 0 and math.max(0, (now or currentTime()) - calculatedAt) or 0
   if elapsed >= PRICE_TTL_SECONDS then
-    return true, T("Route prices were checked %d minutes ago.", math.floor(elapsed / 60))
+    return true, T("Route prices were checked %d minutes ago.", math.floor(elapsed / 60)), elapsed
   end
   return false
 end
@@ -3709,11 +3723,15 @@ function SPP.UI:UpdatePlanRows()
     totalSeconds = totalSeconds + (step.craftSeconds or 0)
     totalCrafts = totalCrafts + (step.expectedCrafts or 0)
   end
+  local planStale, planStaleMsg, planStaleAge = self:GetPlanPriceFreshness(self.plan)
   if self.kpiCost then
     if self.plan and self.plan.priceDiscovery then
       self.kpiCost.value:SetText("|cffffd200" .. T("%d prices needed", self.plan.missingPriceCount or 0) .. "|r")
     elseif self.plan and self.plan.totalCost then
-      self.kpiCost.value:SetText(formatTooltipCoins(self.plan.totalCost) .. (self.plan.usedInventory and (" |cff75c94f" .. T("+bags") .. "|r") or ""))
+      local bagTag = self.plan.usedInventory and (" |cff75c94f" .. T("+bags") .. "|r") or ""
+      local staleTag = (planStale and planStaleAge and planStaleAge >= STALE_SCAN_WARNING_SECONDS)
+        and (" |cffffb84d(" .. T("outdated") .. ")|r") or ""
+      self.kpiCost.value:SetText(formatTooltipCoins(self.plan.totalCost) .. bagTag .. staleTag)
     else
       self.kpiCost.value:SetText("|cff888888—|r")
     end
@@ -3740,7 +3758,9 @@ function SPP.UI:UpdatePlanRows()
       or "Economy: green recipes allowed")
     local sellbackLine = (self.plan and self.plan.subtractVendorSell and (self.plan.vendorRecovery or 0) > 0)
       and T("\nVendor sellback: -%s", formatTooltipCoins(self.plan.vendorRecovery)) or ""
-    self.selectionLabel:SetText(selection .. (self.plan and T("\nCraft time: %s", formatDuration(totalSeconds)) or "") .. sellbackLine)
+    local staleLine = (planStale and planStaleMsg)
+      and ("\n|cffffb84d" .. planStaleMsg .. "|r") or ""
+    self.selectionLabel:SetText(selection .. (self.plan and T("\nCraft time: %s", formatDuration(totalSeconds)) or "") .. sellbackLine .. staleLine)
   end
   self.listButton:SetText(T(self.plan and self.plan.priceDiscovery and "Create scan list" or "Create list"))
   self.searchButton:SetText(T(self.plan and self.plan.priceDiscovery and "Scan prices at Auction House" or "Search at Auction House"))
