@@ -1265,22 +1265,31 @@ expandPrepSteps = function(plan, options)
         remainingGross = math.max(0, remainingGross - prepCost)
         totalPrepCost = totalPrepCost + prepCost
 
+        local wholeCrafts = math.max(1, math.ceil((prep.crafts or 0) - 0.001))
+        local wholeInputs = {}
+        local prepReagents = prep.recipe and prep.recipe[SPP.R.REAGENTS] or {}
+        for rIdx = 1, #prepReagents, 2 do
+          local rItem, rQty = prepReagents[rIdx], prepReagents[rIdx + 1] or 1
+          wholeInputs[rItem] = (wholeInputs[rItem] or 0) + rQty * wholeCrafts
+        end
+        local wholeOutQty = wholeCrafts * ((prep.recipe and prep.recipe[SPP.R.OUTPUT_QTY]) or 1)
+
         local craftSecondsPerCast, craftTimeEstimated = getRecipeCraftTime(prep.recipe)
         table.insert(expanded, {
           recipe = prep.recipe,
           prep = true,
           prepForName = consumerName,
           prepOutputItem = prep.outputItem,
-          prepOutputQty = prep.outputQty,
+          prepOutputQty = wholeOutQty,
           fromSkill = step.fromSkill,
           toSkill = step.fromSkill,
-          expectedCrafts = prep.crafts,
-          unitCost = prep.crafts > 0 and (prepCost / prep.crafts) or 0,
+          expectedCrafts = wholeCrafts,
+          unitCost = wholeCrafts > 0 and (prepCost / wholeCrafts) or 0,
           cost = prepCost,
           grossCost = prepCost,
           vendorRecovery = 0,
-          materials = prep.inputs,
-          craftSeconds = craftSecondsPerCast * prep.crafts,
+          materials = wholeInputs,
+          craftSeconds = craftSecondsPerCast * wholeCrafts,
           craftTimeEstimated = craftTimeEstimated,
           usedInventory = false,
           acquisitionCost = 0

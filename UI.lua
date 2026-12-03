@@ -131,9 +131,16 @@ function SPP.UI:GetItemIcon(itemId)
 end
 
 local function formatQuantity(quantity)
-  local rounded = math.floor(quantity + 0.5)
-  if math.abs(quantity - rounded) < 0.05 then return tostring(rounded) end
-  return string.format("%.1f", quantity)
+  if not quantity or quantity <= 0 then return "0" end
+  return tostring(math.max(1, math.ceil(quantity - 0.001)))
+end
+
+local function formatCraftCount(crafts)
+  local c = crafts or 0
+  if c <= 0 then return "0" end
+  local rounded = math.floor(c + 0.5)
+  if math.abs(c - rounded) < 0.05 then return tostring(math.max(1, rounded)) end
+  return "~" .. tostring(math.max(1, math.ceil(c - 0.001)))
 end
 
 local function formatDuration(seconds, estimated)
@@ -1358,7 +1365,7 @@ function SPP.UI:CreatePlanRow(parent, index)
       if profName ~= "" then
         GameTooltip:AddDoubleLine(T("Profession"), profName, 0.7, 0.8, 1, 1, 1, 1)
       end
-      GameTooltip:AddDoubleLine(T("Expected crafts"), string.format("%.1f", self.step.expectedCrafts or 0), 0.7, 0.8, 1, 1, 1, 1)
+      GameTooltip:AddDoubleLine(T("Expected crafts"), formatCraftCount(self.step.expectedCrafts), 0.7, 0.8, 1, 1, 1, 1)
       if self.step.prepOutputItem and (self.step.prepOutputQty or 0) > 0 then
         GameTooltip:AddDoubleLine(T("Produces"), SPP.Data:GetItemName(self.step.prepOutputItem) .. " x" .. formatQuantity(self.step.prepOutputQty), 0.7, 0.8, 1, 0.55, 1, 0.65)
       end
@@ -3618,7 +3625,7 @@ function SPP.UI:UpdatePlanRows()
         row.icon:SetTexture(recipeIcon(step.recipe))
         if row.accent then row.accent:SetVertexColor(0.25, 0.78, 0.95, 0.95) end
         row.materials:SetText(formatStepMaterials(step))
-        row.crafts:SetText(string.format("%.1f", step.expectedCrafts or 0))
+        row.crafts:SetText(formatCraftCount(step.expectedCrafts))
         row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
         row.cost:SetText((step.cost or 0) > 0 and formatTooltipCoins(step.cost) or "|cff888888—|r")
         row.flags:SetText("|cff60d8ff" .. T("prep") .. "|r")
@@ -3655,7 +3662,7 @@ function SPP.UI:UpdatePlanRows()
           row.accent:SetVertexColor(stepColor[1], stepColor[2], stepColor[3], 0.92)
         end
         row.materials:SetText(formatStepMaterials(step))
-        row.crafts:SetText(string.format("%.1f", step.expectedCrafts))
+        row.crafts:SetText(formatCraftCount(step.expectedCrafts))
         row.time:SetText(formatDuration(step.craftSeconds, step.craftTimeEstimated))
         row.cost:SetText(formatTooltipCoins(step.cost))
         local flags = {}
