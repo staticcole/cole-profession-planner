@@ -32,6 +32,43 @@ function SPP.Price:ClearCache()
   self:ClearCraftCache()
 end
 
+function SPP.Price:HasAuctionator()
+  return (Auctionator ~= nil and Auctionator.API ~= nil and Auctionator.API.v1 ~= nil
+      and Auctionator.API.v1.GetAuctionPriceByItemID ~= nil)
+    or Atr_GetAuctionBuyout ~= nil
+    or (Auctionator ~= nil and Auctionator.Database ~= nil and Auctionator.Database.GetPrice ~= nil)
+end
+
+function SPP.Price:IsAuctionatorPricesEnabled()
+  if not ColeProfessionPlannerDB then return true end
+  return ColeProfessionPlannerDB.useAuctionatorPrices ~= false
+end
+
+function SPP.Price:SetAuctionatorPricesEnabled(enabled)
+  if ColeProfessionPlannerDB then
+    ColeProfessionPlannerDB.useAuctionatorPrices = enabled == true
+  end
+  self:ClearCache()
+  return self:IsAuctionatorPricesEnabled()
+end
+
+function SPP.Price:GetAuctionatorDirectPrice(itemId)
+  if not self:IsAuctionatorPricesEnabled() then return nil end
+  if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
+    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
+    if ok and validPrice(value) then return value, "Auctionator" end
+  end
+  if Atr_GetAuctionBuyout then
+    local ok, value = pcall(Atr_GetAuctionBuyout, itemId)
+    if ok and validPrice(value) then return value, "Auctionator (legacy)" end
+  end
+  if Auctionator and Auctionator.Database and Auctionator.Database.GetPrice then
+    local ok, value = pcall(Auctionator.Database.GetPrice, itemId)
+    if ok and validPrice(value) then return value, "Auctionator" end
+  end
+  return nil
+end
+
 function SPP.Price:GetAuctionPrice(itemId)
   local cached = self.cache[itemId]
   if cached ~= nil then return cached or nil, self.cache[itemId .. "provider"] end
@@ -39,19 +76,15 @@ function SPP.Price:GetAuctionPrice(itemId)
   local price, provider
   local volumePrice = SPP.Auctionator and SPP.Auctionator.GetVolumeUnitPrice and SPP.Auctionator:GetVolumeUnitPrice(itemId)
   if validPrice(volumePrice) then price, provider = volumePrice, "Auctionator (quantity)" end
+  if not price and self:IsAuctionatorPricesEnabled() then
+    local aucPrice, aucProvider = self:GetAuctionatorDirectPrice(itemId)
+    if validPrice(aucPrice) then price, provider = aucPrice, aucProvider end
+  end
   if not price and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
     local vanillaPrice, _, vanillaSource = SPP.VanillaScanner:GetStoredPrice(itemId)
     if validPrice(vanillaPrice) then price, provider = vanillaPrice, vanillaSource or "Cole AH Scan" end
   end
-  if not price and Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
-    if ok and validPrice(value) then price, provider = value, "Auctionator" end
-  end
-  if not price and Atr_GetAuctionBuyout then
-    local ok, value = pcall(Atr_GetAuctionBuyout, itemId)
-    if ok and validPrice(value) then price, provider = value, "Auctionator (legacy)" end
-  end
-  if not price and GetAuctionBuyout then
+  if not price and GetAuctionBuyout and (self:IsAuctionatorPricesEnabled() or not Atr_GetAuctionBuyout) then
     local ok, value = pcall(GetAuctionBuyout, itemId)
     if ok and validPrice(value) then price, provider = value, "Auction database" end
   end
@@ -66,10 +99,6 @@ function SPP.Price:GetAuctionPrice(itemId)
   if not price and AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
     local ok, value = pcall(AucAdvanced.API.GetMarketValue, "item:" .. itemId)
     if ok and validPrice(value) then price, provider = value, "Auctioneer" end
-  end
-  if not price and Auctionator and Auctionator.Database and Auctionator.Database.GetPrice then
-    local ok, value = pcall(Auctionator.Database.GetPrice, itemId)
-    if ok and validPrice(value) then price, provider = value, "Auctionator" end
   end
 
   self.cache[itemId] = price or false
@@ -505,12 +534,14 @@ end
 
 function SPP.Price:GetProviderLabel()
   local providers = {}
+  local useAuc = self:IsAuctionatorPricesEnabled()
+  if useAuc and (Auctionator or Atr_GetAuctionBuyout) then
+    table.insert(providers, "Auctionator")
+  end
   local fullMeta = SPP.VanillaScanner and SPP.VanillaScanner.GetFullScanMeta and SPP.VanillaScanner:GetFullScanMeta()
   if fullMeta and (fullMeta.itemCount or 0) > 0 then
     table.insert(providers, T("Cole AH (%d items, %s)", fullMeta.itemCount, SPP.VanillaScanner:GetFullScanAgeText()))
   end
-  if Auctionator then table.insert(providers, "Auctionator") end
-  if Atr_GetAuctionBuyout and not Auctionator then table.insert(providers, "Auctionator") end
   if TSM_API or TSMAPI then table.insert(providers, "TSM") end
   if AucAdvanced then table.insert(providers, "Auctioneer") end
   if #providers == 0 then

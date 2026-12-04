@@ -655,7 +655,15 @@ local RU = {
   ["fast AH scan on cooldown"] = "быстрый скан на кулдауне",
   ["Blizzard Auction House browse API is unavailable"] = "API обзора аукциона Blizzard недоступен",
   ["Done"] = "Готово",
-  ["done"] = "готово"
+  ["done"] = "готово",
+  ["Auctionator prices"] = "Цены Auctionator",
+  ["Pull prices from Auctionator"] = "Брать цены из Auctionator",
+  ["Auctionator detected: uses Auctionator's scanned AH prices by default (falling back to Cole AH Scan for missing items)."] = "Auctionator найден: по умолчанию используются цены из его базы (если предмета там нет — берётся скан Cole).",
+  ["Auctionator is not detected. When installed, Cole automatically pulls AH prices from Auctionator while this option is enabled."] = "Auctionator не обнаружен. Если его установить, Cole будет автоматически брать цены из Auctionator, пока опция включена.",
+  ["Turn off to use only Cole's built-in AH scanner (and TSM/Auctioneer fallbacks)."] = "Выключите, чтобы использовать только встроенный сканер Cole (и фоллбэки TSM/Auctioneer).",
+  ["Auctionator price sync enabled."] = "Синхронизация цен с Auctionator включена.",
+  ["Auctionator price sync disabled (using built-in AH scan)."] = "Синхронизация цен с Auctionator отключена (используется встроенный скан).",
+  ["  /cole auctionator  - toggle pulling AH prices from Auctionator"] = "  /cole auctionator  - вкл/выкл подтягивание цен из Auctionator"
 }
 
 local function detectClientLanguage()

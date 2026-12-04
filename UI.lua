@@ -940,11 +940,11 @@ local function getAnalysisRecipeBuyInfo(recipe, isKnown, maxExp, maxPhase)
   end
 
   local ahPrice
-  if SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
-    ahPrice = SPP.VanillaScanner:GetStoredPrice(recipeItem)
-  end
-  if not ahPrice and SPP.Price and SPP.Price.GetAuctionPrice then
+  if SPP.Price and SPP.Price.GetAuctionPrice then
     ahPrice = SPP.Price:GetAuctionPrice(recipeItem)
+  end
+  if not ahPrice and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    ahPrice = SPP.VanillaScanner:GetStoredPrice(recipeItem)
   end
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(recipeItem) or nil
   local vendorPrice
@@ -2142,6 +2142,7 @@ function SPP.UI:Create()
   self.includeVendorRecipesValue = ColeProfessionPlannerDB.includeVendorRecipes == true
   self.skipUnavailableProgressionValue = ColeProfessionPlannerDB.skipUnavailableProgression == true
   self.subtractVendorSellValue = ColeProfessionPlannerDB.subtractVendorSell ~= false
+  self.useAuctionatorPricesValue = ColeProfessionPlannerDB.useAuctionatorPrices ~= false
   self:LoadSavedPlan(ColeProfessionPlannerDB.lastPlanProfession)
 
   local frame = CreateFrame("Frame", "ColeProfessionPlannerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -2784,7 +2785,7 @@ function SPP.UI:Create()
 
   local cbShift = yShift - 42
   self.useBags = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.useBags:SetSize(21, 21)
+  self.useBags:SetSize(20, 20)
   self.useBags:SetPoint("TOPLEFT", 10, -240 + cbShift)
   self.useBags:SetChecked(self.useBagsValue)
   self.useBagsLabel = label(self.settingsPanel, T("Bags/bank"))
@@ -2805,8 +2806,8 @@ function SPP.UI:Create()
   end)
   self.useBags:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.useAlts = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.useAlts:SetSize(21, 21)
-  self.useAlts:SetPoint("TOPLEFT", 10, -261 + cbShift)
+  self.useAlts:SetSize(20, 20)
+  self.useAlts:SetPoint("TOPLEFT", 10, -259 + cbShift)
   self.useAlts:SetChecked(ColeProfessionPlannerDB.useAltInventory == true)
   self.useAltsLabel = label(self.settingsPanel, T("Alts/banks"))
   self.useAltsLabel:SetPoint("LEFT", self.useAlts, "RIGHT", 3, 0)
@@ -2825,8 +2826,8 @@ function SPP.UI:Create()
   end)
   self.useAlts:SetScript("OnLeave", function() GameTooltip:Hide() end)
   self.includeRareRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.includeRareRecipes:SetSize(21, 21)
-  self.includeRareRecipes:SetPoint("TOPLEFT", 10, -282 + cbShift)
+  self.includeRareRecipes:SetSize(20, 20)
+  self.includeRareRecipes:SetPoint("TOPLEFT", 10, -278 + cbShift)
   self.includeRareRecipes:SetChecked(self.includeRareRecipesValue)
   self.includeRareRecipesLabel = label(self.settingsPanel, T("Auction recipes"))
   self.includeRareRecipesLabel:SetPoint("LEFT", self.includeRareRecipes, "RIGHT", 3, 0)
@@ -2844,8 +2845,8 @@ function SPP.UI:Create()
   self.includeRareRecipes:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.includeVendorRecipes = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.includeVendorRecipes:SetSize(21, 21)
-  self.includeVendorRecipes:SetPoint("TOPLEFT", 10, -303 + cbShift)
+  self.includeVendorRecipes:SetSize(20, 20)
+  self.includeVendorRecipes:SetPoint("TOPLEFT", 10, -297 + cbShift)
   self.includeVendorRecipes:SetChecked(self.includeVendorRecipesValue)
   self.includeVendorRecipesLabel = label(self.settingsPanel, T("Vendor trips"))
   self.includeVendorRecipesLabel:SetPoint("LEFT", self.includeVendorRecipes, "RIGHT", 3, 0)
@@ -2865,8 +2866,8 @@ function SPP.UI:Create()
   self.includeVendorRecipes:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.skipUnavailableProgression = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.skipUnavailableProgression:SetSize(21, 21)
-  self.skipUnavailableProgression:SetPoint("TOPLEFT", 10, -324 + cbShift)
+  self.skipUnavailableProgression:SetSize(20, 20)
+  self.skipUnavailableProgression:SetPoint("TOPLEFT", 10, -316 + cbShift)
   self.skipUnavailableProgression:SetChecked(self.skipUnavailableProgressionValue)
   self.skipUnavailableProgressionLabel = label(self.settingsPanel, T("Skip missing reqs"))
   self.skipUnavailableProgressionLabel:SetPoint("LEFT", self.skipUnavailableProgression, "RIGHT", 3, 0)
@@ -2888,8 +2889,8 @@ function SPP.UI:Create()
   self.skipUnavailableProgression:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
   self.subtractVendorSell = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
-  self.subtractVendorSell:SetSize(21, 21)
-  self.subtractVendorSell:SetPoint("TOPLEFT", 10, -345 + cbShift)
+  self.subtractVendorSell:SetSize(20, 20)
+  self.subtractVendorSell:SetPoint("TOPLEFT", 10, -335 + cbShift)
   self.subtractVendorSell:SetChecked(self.subtractVendorSellValue)
   self.subtractVendorSellLabel = label(self.settingsPanel, T("Vendor sellback"))
   self.subtractVendorSellLabel:SetPoint("LEFT", self.subtractVendorSell, "RIGHT", 3, 0)
@@ -2909,17 +2910,60 @@ function SPP.UI:Create()
   end)
   self.subtractVendorSell:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+  self.useAuctionatorPrices = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
+  self.useAuctionatorPrices:SetSize(20, 20)
+  self.useAuctionatorPrices:SetPoint("TOPLEFT", 10, -354 + cbShift)
+  self.useAuctionatorPrices:SetChecked(self.useAuctionatorPricesValue)
+  self.useAuctionatorPricesLabel = label(self.settingsPanel, T("Auctionator prices"))
+  self.useAuctionatorPricesLabel:SetPoint("LEFT", self.useAuctionatorPrices, "RIGHT", 3, 0)
+  self.useAuctionatorPricesLabel:SetWidth(180)
+  self.useAuctionatorPricesLabel:SetJustifyH("LEFT")
+  local hasAucInstalled = SPP.Price and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator()
+  if not hasAucInstalled then
+    self.useAuctionatorPricesLabel:SetTextColor(0.58, 0.62, 0.68)
+  end
+  self.useAuctionatorPrices:SetScript("OnClick", function(control)
+    local enabled = control:GetChecked() == true
+    self.useAuctionatorPricesValue = enabled
+    if SPP.Price and SPP.Price.SetAuctionatorPricesEnabled then
+      SPP.Price:SetAuctionatorPricesEnabled(enabled)
+    elseif ColeProfessionPlannerDB then
+      ColeProfessionPlannerDB.useAuctionatorPrices = enabled
+      SPP.Price:ClearCache()
+    end
+    if self.provider then self.provider:SetText(SPP.Price:GetProviderLabel()) end
+    if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+    if self.mode == "planner" and self.plan and not self.plan.priceDiscovery then
+      self:BuildPlan()
+    else
+      self:Refresh()
+    end
+  end)
+  self.useAuctionatorPrices:SetScript("OnEnter", function(control)
+    GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
+    GameTooltip:SetText(T("Pull prices from Auctionator"))
+    local detected = SPP.Price and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator()
+    if detected then
+      GameTooltip:AddLine(T("Auctionator detected: uses Auctionator's scanned AH prices by default (falling back to Cole AH Scan for missing items)."), 0.55, 1, 0.55, true)
+    else
+      GameTooltip:AddLine(T("Auctionator is not detected. When installed, Cole automatically pulls AH prices from Auctionator while this option is enabled."), 0.8, 0.84, 0.9, true)
+    end
+    GameTooltip:AddLine(T("Turn off to use only Cole's built-in AH scanner (and TSM/Auctioneer fallbacks)."), 0.75, 0.75, 0.75, true)
+    GameTooltip:Show()
+  end)
+  self.useAuctionatorPrices:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
   self.buildButton = button(self.settingsPanel, T("Calculate Route"), 220, 28)
-  self.buildButton:SetPoint("TOPLEFT", 12, -374 + cbShift)
+  self.buildButton:SetPoint("TOPLEFT", 12, -381 + cbShift)
   self.buildButton:SetScript("OnClick", function() self:BuildPlan() end)
 
   self.totalLabel = label(self.settingsPanel, "")
-  self.totalLabel:SetPoint("TOPLEFT", 12, -410 + cbShift)
+  self.totalLabel:SetPoint("TOPLEFT", 12, -415 + cbShift)
   self.totalLabel:SetWidth(220)
   self.totalLabel:SetJustifyH("LEFT")
   self.totalLabel:SetFontObject("GameFontNormal")
   self.selectionLabel = label(self.settingsPanel, "", "GameFontDisableSmall")
-  self.selectionLabel:SetPoint("TOPLEFT", 12, -430 + cbShift)
+  self.selectionLabel:SetPoint("TOPLEFT", 12, -434 + cbShift)
   self.selectionLabel:SetWidth(220)
   self.selectionLabel:SetJustifyH("LEFT")
   self.miningNote = label(self.settingsPanel, "")
@@ -4189,6 +4233,7 @@ function SPP.UI:ApplyLocale()
   if self.includeVendorRecipesLabel then self.includeVendorRecipesLabel:SetText(T("Vendor trips")) end
   if self.skipUnavailableProgressionLabel then self.skipUnavailableProgressionLabel:SetText(T("Skip missing reqs")) end
   if self.subtractVendorSellLabel then self.subtractVendorSellLabel:SetText(T("Vendor sellback")) end
+  if self.useAuctionatorPricesLabel then self.useAuctionatorPricesLabel:SetText(T("Auctionator prices")) end
   if self.buildButton then self.buildButton:SetText(T("Calculate Route")) end
   if self.kpiCost and self.kpiCost.label then self.kpiCost.label:SetText(T("Estimated Cost")) end
   if self.kpiSkill and self.kpiSkill.label then self.kpiSkill.label:SetText(T("Skill Path")) end
