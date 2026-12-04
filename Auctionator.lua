@@ -131,6 +131,25 @@ function SPP.Auctionator:CaptureVolumePrices(results, plan)
 end
 
 function SPP.Auctionator:ReceiveEvent(eventName, results)
+  local fullScanEnd = Auctionator and Auctionator.FullScan and Auctionator.FullScan.Events
+    and Auctionator.FullScan.Events.ScanComplete
+  local incScanEnd = Auctionator and Auctionator.IncrementalScan and Auctionator.IncrementalScan.Events
+    and Auctionator.IncrementalScan.Events.PricesProcessed
+  if (fullScanEnd and eventName == fullScanEnd) or (incScanEnd and eventName == incScanEnd) then
+    if SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled() then
+      SPP.Price:ClearCache()
+      if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+      if SPP.CraftList and SPP.CraftList.UpdateManager then SPP.CraftList:UpdateManager() end
+      if SPP.UI and SPP.UI.frame and SPP.UI.frame:IsShown() then
+        if SPP.UI.mode == "planner" and SPP.UI.plan and not SPP.UI.plan.priceDiscovery then
+          SPP.UI:BuildPlan()
+        else
+          SPP.UI:Refresh()
+        end
+      end
+    end
+    return
+  end
   local searchEnd = Auctionator and Auctionator.Shopping and Auctionator.Shopping.Tab
     and Auctionator.Shopping.Tab.Events and Auctionator.Shopping.Tab.Events.SearchEnd
   if not self.collecting or eventName ~= searchEnd then return end
@@ -145,6 +164,20 @@ function SPP.Auctionator:ReceiveEvent(eventName, results)
     print("|cff75c94fCole:|r " .. T("captured quantity pricing for %d auction items; recalculating the route.", count))
   end
   if SPP.UI and SPP.UI.OnAuctionPricesUpdated then SPP.UI:OnAuctionPricesUpdated(count, isCraftShopping) end
+end
+
+function SPP.Auctionator:RegisterPriceUpdateEvents()
+  if self.priceEventsRegistered then return true end
+  if not Auctionator or not Auctionator.EventBus or not Auctionator.EventBus.Register then return false end
+  local events = {}
+  local fullScanEnd = Auctionator.FullScan and Auctionator.FullScan.Events and Auctionator.FullScan.Events.ScanComplete
+  local incScanEnd = Auctionator.IncrementalScan and Auctionator.IncrementalScan.Events and Auctionator.IncrementalScan.Events.PricesProcessed
+  if fullScanEnd then table.insert(events, fullScanEnd) end
+  if incScanEnd then table.insert(events, incScanEnd) end
+  if #events == 0 then return false end
+  local ok = pcall(Auctionator.EventBus.Register, Auctionator.EventBus, self, events)
+  if ok then self.priceEventsRegistered = true end
+  return ok
 end
 
 function SPP.Auctionator:RegisterSearchEvents()

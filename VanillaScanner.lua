@@ -1188,9 +1188,16 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
   local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId)
-  local price, record = self:GetStoredPrice(itemId)
+  local price, record, priceProvider
+  if SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled()
+    and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator() and SPP.Price.GetAuctionPrice then
+    price, priceProvider = SPP.Price:GetAuctionPrice(itemId)
+  end
+  if not price then
+    price, record, priceProvider = self:GetStoredPrice(itemId)
+  end
   if not price and SPP.Price and SPP.Price.GetAuctionPrice then
-    price = SPP.Price:GetAuctionPrice(itemId)
+    price, priceProvider = SPP.Price:GetAuctionPrice(itemId)
   end
   local recipe = SPP.Data and SPP.Data.GetRecipeByItem and SPP.Data:GetRecipeByItem(itemId) or nil
   local deMeta = SPP.Disenchant and SPP.Disenchant.GetItemMeta and SPP.Disenchant:GetItemMeta(itemLink or itemId) or nil

@@ -670,10 +670,19 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
     and ColeProfessionPlannerDB.volumePrices[recipeItem]
   local volFreshAbsent = volRec and volRec.timestamp and (currentTime() - volRec.timestamp) <= (30 * 60)
     and (volRec.available or 0) == 0
-  if not volFreshAbsent and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
-    local storedPrice = SPP.VanillaScanner:GetStoredPrice(recipeItem)
-    if storedPrice and storedPrice > 0 then
-      return storeAndReturn(true, recipeItem, storedPrice, "auction", recipeItem)
+  if not volFreshAbsent then
+    if SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled()
+      and SPP.Price.GetAuctionatorDirectPrice then
+      local aucPrice = SPP.Price:GetAuctionatorDirectPrice(recipeItem)
+      if aucPrice and aucPrice > 0 then
+        return storeAndReturn(true, recipeItem, aucPrice, "auction", recipeItem)
+      end
+    end
+    if SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+      local storedPrice = SPP.VanillaScanner:GetStoredPrice(recipeItem)
+      if storedPrice and storedPrice > 0 then
+        return storeAndReturn(true, recipeItem, storedPrice, "auction", recipeItem)
+      end
     end
   end
   local kind = blockedKind or "auction"

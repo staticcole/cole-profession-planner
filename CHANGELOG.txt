@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.66-tbc
+----------
+
+- Added "Auctionator prices" setting in the Planner sidebar (and /cole auctionator command), enabled by default whenever Auctionator is installed.
+- When enabled and Auctionator is detected, Cole pulls AH prices directly from Auctionator first across routes, recipe scrolls, AH Profit / DE Profit, craft overlays, and tooltips (falling back to Cole AH Scan for any missing items), and refreshes automatically whenever Auctionator finishes a scan.
+- Uncheck "Auctionator prices" at any time to use only Cole's built-in AH scanner (and TSM/Auctioneer fallbacks).
+
 0.9.65-tbc
 ----------
 

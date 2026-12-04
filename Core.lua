@@ -164,6 +164,21 @@ local function slashCommand(message)
     local nextState = not SPP.VanillaScanner:IsTooltipEnabled()
     ColeProfessionPlannerDB.showTooltipPrices = nextState
     print("|cff75c94fCole:|r " .. T(nextState and "AH item tooltip prices enabled." or "AH item tooltip prices disabled."))
+  elseif command == "auctionator" then
+    local nextState = SPP.Price:SetAuctionatorPricesEnabled(not SPP.Price:IsAuctionatorPricesEnabled())
+    print("|cff75c94fCole:|r " .. T(nextState and "Auctionator price sync enabled." or "Auctionator price sync disabled (using built-in AH scan)."))
+    if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+    if SPP.UI and SPP.UI.frame then
+      if SPP.UI.useAuctionatorPrices then SPP.UI.useAuctionatorPrices:SetChecked(nextState) end
+      SPP.UI.useAuctionatorPricesValue = nextState
+      if SPP.UI.frame:IsShown() then
+        if SPP.UI.mode == "planner" and SPP.UI.plan and not SPP.UI.plan.priceDiscovery then
+          SPP.UI:BuildPlan()
+        else
+          SPP.UI:Refresh()
+        end
+      end
+    end
   elseif command == "discount" then
     local val = rest:lower()
     if val == "auto" or val == "clear" then
@@ -270,6 +285,7 @@ local function slashCommand(message)
     print(T("  /cole fullscan  - scan the entire Auction House (no Auctionator needed)"))
     print(T("  /cole scan [stop]  - scan range prices via Blizzard AH (no Auctionator needed)"))
     print(T("  /cole tooltips  - toggle item & recipe tooltip prices"))
+    print(T("  /cole auctionator  - toggle pulling AH prices from Auctionator"))
     print(T("  /cole discount <auto|0|5|10|15|20>  - set or auto-detect vendor discount"))
     print(T("  /cole list [search|clear]  - manage, search, or clear Cole Craft List"))
     print(T("  /cole phase <1-6|auto>  - override or restore content phase"))
@@ -422,6 +438,9 @@ addon:SetScript("OnEvent", function(_, event, name)
       if SPP.VanillaScanner and SPP.VanillaScanner.InstallPassiveListener then
         SPP.VanillaScanner:InstallPassiveListener()
       end
+      if SPP.Auctionator and SPP.Auctionator.RegisterPriceUpdateEvents then
+        SPP.Auctionator:RegisterPriceUpdateEvents()
+      end
     end
   elseif event == "PLAYER_LOGIN" then
     SPP.Minimap:Create()
@@ -430,6 +449,9 @@ addon:SetScript("OnEvent", function(_, event, name)
     end
     if SPP.VanillaScanner and SPP.VanillaScanner.InstallPassiveListener then
       SPP.VanillaScanner:InstallPassiveListener()
+    end
+    if SPP.Auctionator and SPP.Auctionator.RegisterPriceUpdateEvents then
+      SPP.Auctionator:RegisterPriceUpdateEvents()
     end
     SPP.CraftList:UpdateButtons()
     SPP.Client:RecordCharacterProfessions()
