@@ -1,8 +1,16 @@
 SPP.Inventory = SPP.Inventory or {}
 
+local function getLastEquippedBagSlot()
+  local lastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+  if Enum and Enum.BagIndex and type(Enum.BagIndex.ReagentBag) == "number" and Enum.BagIndex.ReagentBag > lastBag then
+    lastBag = Enum.BagIndex.ReagentBag
+  end
+  return lastBag
+end
+
 function SPP.Inventory:GetBagCounts()
   local counts = {}
-  local lastBag = NUM_BAG_SLOTS or 4
+  local lastBag = getLastEquippedBagSlot()
   for bag = 0, lastBag do
     local slots
     if C_Container and C_Container.GetContainerNumSlots then
@@ -59,12 +67,15 @@ local function getSyndicatorCounts(itemIds)
     local ok, info = pcall(Syndicator.API.GetInventoryInfoByItemID, itemId, true, true)
     if ok and info then
       for _, entry in ipairs(info.characters or {}) do
-        local isCurrent = currentFullName and (entry.character .. "-" .. entry.realmNormalized) == currentFullName
-          or entry.character == currentName and entry.realmNormalized == currentRealm
+        local isCurrent = (currentFullName and entry.character and entry.realmNormalized
+          and (entry.character .. "-" .. entry.realmNormalized) == currentFullName)
+          or (entry.character == currentName and entry.realmNormalized == currentRealm)
         if not isCurrent then
           local quantity = (entry.bags or 0) + (entry.bank or 0)
           addCount(counts, itemId, quantity)
-          if quantity > 0 then characters[entry.character .. "-" .. entry.realmNormalized] = true end
+          if quantity > 0 and entry.character and entry.realmNormalized then
+            characters[entry.character .. "-" .. entry.realmNormalized] = true
+          end
         end
       end
     end
@@ -81,8 +92,9 @@ local function getSyndicatorCurrentBankCounts(itemIds)
     local ok, info = pcall(Syndicator.API.GetInventoryInfoByItemID, itemId, true, true)
     if ok and info then
       for _, entry in ipairs(info.characters or {}) do
-        local isCurrent = currentFullName and (entry.character .. "-" .. entry.realmNormalized) == currentFullName
-          or entry.character == currentName and entry.realmNormalized == currentRealm
+        local isCurrent = (currentFullName and entry.character and entry.realmNormalized
+          and (entry.character .. "-" .. entry.realmNormalized) == currentFullName)
+          or (entry.character == currentName and entry.realmNormalized == currentRealm)
         if isCurrent then addCount(counts, itemId, entry.bank or 0) end
       end
     end
@@ -133,7 +145,7 @@ local function getBagnonCurrentBankCounts(itemIds)
   local cache = realm and currentName and BrotherBags[realm] and BrotherBags[realm][currentName]
   if type(cache) ~= "table" then return counts, { provider = "Bagnon" } end
   local bankContainer = BANK_CONTAINER or -1
-  local lastBag = NUM_BAG_SLOTS or 4
+  local lastBag = getLastEquippedBagSlot()
   for bagId, bag in pairs(cache) do
     if type(bagId) == "number" and (bagId == bankContainer or bagId > lastBag)
       and type(bag) == "table" and type(bag.items) == "table" then
@@ -144,6 +156,37 @@ local function getBagnonCurrentBankCounts(itemIds)
     end
   end
   return counts, { provider = "Bagnon" }
+end
+
+function SPP.Inventory:GetCurrentBankAndAltCounts(itemIds)
+  if Syndicator and Syndicator.API and Syndicator.API.GetInventoryInfoByItemID then
+    local bankCounts, altCounts, characters = {}, {}, {}
+    local currentName, currentRealm = currentCharacter()
+    local currentFullName = Syndicator.API.GetCurrentCharacter and Syndicator.API.GetCurrentCharacter()
+    for itemId in pairs(itemIds or SPP_ITEM_DATA or {}) do
+      local ok, info = pcall(Syndicator.API.GetInventoryInfoByItemID, itemId, true, true)
+      if ok and info then
+        for _, entry in ipairs(info.characters or {}) do
+          local isCurrent = (currentFullName and entry.character and entry.realmNormalized
+            and (entry.character .. "-" .. entry.realmNormalized) == currentFullName)
+            or (entry.character == currentName and entry.realmNormalized == currentRealm)
+          if isCurrent then
+            addCount(bankCounts, itemId, entry.bank or 0)
+          else
+            local quantity = (entry.bags or 0) + (entry.bank or 0)
+            addCount(altCounts, itemId, quantity)
+            if quantity > 0 and entry.character and entry.realmNormalized then
+              characters[entry.character .. "-" .. entry.realmNormalized] = true
+            end
+          end
+        end
+      end
+    end
+    return bankCounts, altCounts, { provider = "Baganator", characters = characters }
+  end
+  local bankCounts = self:GetCurrentBankCounts(itemIds)
+  local altCounts, altInfo = self:GetAltCounts(itemIds)
+  return bankCounts, altCounts, altInfo
 end
 
 function SPP.Inventory:GetAltCounts(itemIds)
@@ -199,21 +242,26 @@ function SPP.Inventory:Consume(itemId, required, stock)
     local inputs = entry.reverse and conversion[6] or conversion[5]
     local outputs = entry.reverse and conversion[5] or conversion[6]
     local outputQuantity = quantityFor(itemId, outputs)
-    if outputQuantity then
+    if outputQuantity and outputQuantity > 0 then
       local possibleBatches
       for index = 1, #inputs, 2 do
         local inputId, inputQuantity = inputs[index], inputs[index + 1]
-        local batches = (stock[inputId] or 0) / inputQuantity
+        local batches = math.floor((stock[inputId] or 0) / inputQuantity)
         possibleBatches = possibleBatches and math.min(possibleBatches, batches) or batches
       end
-      local batches = math.min(remaining / outputQuantity, possibleBatches or 0)
+      local batches = math.min(math.ceil((remaining - 0.000001) / outputQuantity), possibleBatches or 0)
       if batches > 0 then
         for index = 1, #inputs, 2 do
           local inputId, inputQuantity = inputs[index], inputs[index + 1]
           stock[inputId] = (stock[inputId] or 0) - inputQuantity * batches
         end
-        remaining = remaining - outputQuantity * batches
-        if remaining <= 0.000001 then return 0 end
+        local produced = outputQuantity * batches
+        if produced >= remaining - 0.000001 then
+          local surplus = produced - remaining
+          if surplus > 0.000001 then stock[itemId] = (stock[itemId] or 0) + surplus end
+          return 0
+        end
+        remaining = remaining - produced
       end
     end
   end

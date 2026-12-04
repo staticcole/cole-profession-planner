@@ -1,13 +1,16 @@
 ## Interface: 20506
 ## Title: Cole Profession Planner
-## Notes: Profession recipe browser and bag/auction-aware leveling planner for TBC Anniversary.
+## Notes: Profession leveling planner, built-in Auction House scanner, craft cost/profit overlay, and Recipe Library for TBC Anniversary.
+## Notes-ruRU: Планировщик прокачки профессий, встроенный сканер аукциона, расчёт себестоимости/профита и база рецептов для TBC Anniversary.
 ## Author: Sol
-## Version: 0.9.12-tbc
+## Version: 0.9.66-tbc
 ## X-Flavor: TBC Anniversary
+## X-Curse-Project-ID: 1612847
 ## IconTexture: Interface\AddOns\ColeProfessionPlanner\Media\ColeIcon.tga
 ## SavedVariables: ColeProfessionPlannerDB, SolProfessionPlannerDB
 ## OptionalDeps: Auctionator, TradeSkillMaster, TradeSkillMaster_AppHelper, Auc-Advanced, TomTom, Baganator, Syndicator, Bagnon, BagBrother
 
+Locale.lua
 DataRegistry.lua
 Data\Items.lua
 Data\Sources.lua
@@ -25,10 +28,15 @@ Data\tailoring.lua
 Data\Manifest.lua
 Client.lua
 PriceProviders.lua
+Disenchant.lua
 Inventory.lua
 Planner.lua
 Auctionator.lua
+VanillaScanner.lua
+CraftList.lua
 Map.lua
 UI.lua
+Companion.lua
+RecipeOverlay.lua
 Minimap.lua
 Core.lua

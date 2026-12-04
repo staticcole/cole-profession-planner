@@ -1,5 +1,6 @@
-SPP.Price = SPP.Price or { cache = {}, craftCache = {}, choiceCache = {} }
+SPP.Price = SPP.Price or { cache = {}, craftCache = {}, choiceCache = {}, craftBuckets = {}, choiceBuckets = {} }
 local CALLER = "ColeProfessionPlanner"
+local AH_CUT = 0.05
 local BULK_CRAFT_SAVINGS_THRESHOLD = 0.15
 local BULK_LEATHER_UPGRADES = {
   [20648] = true, -- Light Leather -> Medium Leather
@@ -18,10 +19,54 @@ local function reliableBulkProvider(provider)
   return provider == "Auctionator (quantity)" or provider == "Manual"
 end
 
-function SPP.Price:ClearCache()
-  wipe(self.cache)
+function SPP.Price:ClearCraftCache()
   wipe(self.craftCache)
   wipe(self.choiceCache)
+  if self.craftBuckets then wipe(self.craftBuckets) else self.craftBuckets = {} end
+  if self.choiceBuckets then wipe(self.choiceBuckets) else self.choiceBuckets = {} end
+end
+
+function SPP.Price:ClearCache()
+  wipe(self.cache)
+  self.outputThresholds = nil
+  self:ClearCraftCache()
+end
+
+function SPP.Price:HasAuctionator()
+  return (Auctionator ~= nil and Auctionator.API ~= nil and Auctionator.API.v1 ~= nil
+      and Auctionator.API.v1.GetAuctionPriceByItemID ~= nil)
+    or Atr_GetAuctionBuyout ~= nil
+    or (Auctionator ~= nil and Auctionator.Database ~= nil and Auctionator.Database.GetPrice ~= nil)
+end
+
+function SPP.Price:IsAuctionatorPricesEnabled()
+  if not ColeProfessionPlannerDB then return true end
+  return ColeProfessionPlannerDB.useAuctionatorPrices ~= false
+end
+
+function SPP.Price:SetAuctionatorPricesEnabled(enabled)
+  if ColeProfessionPlannerDB then
+    ColeProfessionPlannerDB.useAuctionatorPrices = enabled == true
+  end
+  self:ClearCache()
+  return self:IsAuctionatorPricesEnabled()
+end
+
+function SPP.Price:GetAuctionatorDirectPrice(itemId)
+  if not self:IsAuctionatorPricesEnabled() then return nil end
+  if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
+    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
+    if ok and validPrice(value) then return value, "Auctionator" end
+  end
+  if Atr_GetAuctionBuyout then
+    local ok, value = pcall(Atr_GetAuctionBuyout, itemId)
+    if ok and validPrice(value) then return value, "Auctionator (legacy)" end
+  end
+  if Auctionator and Auctionator.Database and Auctionator.Database.GetPrice then
+    local ok, value = pcall(Auctionator.Database.GetPrice, itemId)
+    if ok and validPrice(value) then return value, "Auctionator" end
+  end
+  return nil
 end
 
 function SPP.Price:GetAuctionPrice(itemId)
@@ -31,15 +76,15 @@ function SPP.Price:GetAuctionPrice(itemId)
   local price, provider
   local volumePrice = SPP.Auctionator and SPP.Auctionator.GetVolumeUnitPrice and SPP.Auctionator:GetVolumeUnitPrice(itemId)
   if validPrice(volumePrice) then price, provider = volumePrice, "Auctionator (quantity)" end
-  if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "ColeProfessionPlanner", itemId)
-    if not price and ok and validPrice(value) then price, provider = value, "Auctionator" end
+  if not price and self:IsAuctionatorPricesEnabled() then
+    local aucPrice, aucProvider = self:GetAuctionatorDirectPrice(itemId)
+    if validPrice(aucPrice) then price, provider = aucPrice, aucProvider end
   end
-  if not price and Atr_GetAuctionBuyout then
-    local ok, value = pcall(Atr_GetAuctionBuyout, itemId)
-    if ok and validPrice(value) then price, provider = value, "Auctionator (legacy)" end
+  if not price and SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    local vanillaPrice, _, vanillaSource = SPP.VanillaScanner:GetStoredPrice(itemId)
+    if validPrice(vanillaPrice) then price, provider = vanillaPrice, vanillaSource or "Cole AH Scan" end
   end
-  if not price and GetAuctionBuyout then
+  if not price and GetAuctionBuyout and (self:IsAuctionatorPricesEnabled() or not Atr_GetAuctionBuyout) then
     local ok, value = pcall(GetAuctionBuyout, itemId)
     if ok and validPrice(value) then price, provider = value, "Auction database" end
   end
@@ -54,10 +99,6 @@ function SPP.Price:GetAuctionPrice(itemId)
   if not price and AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
     local ok, value = pcall(AucAdvanced.API.GetMarketValue, "item:" .. itemId)
     if ok and validPrice(value) then price, provider = value, "Auctioneer" end
-  end
-  if not price and Auctionator and Auctionator.Database and Auctionator.Database.GetPrice then
-    local ok, value = pcall(Auctionator.Database.GetPrice, itemId)
-    if ok and validPrice(value) then price, provider = value, "Auctionator" end
   end
 
   self.cache[itemId] = price or false
@@ -76,18 +117,49 @@ function SPP.Price:GetPlanAuctionAge(plan)
   local usesAuction, oldest = false, nil
   for itemId in pairs(plan and plan.shopping or {}) do
     local _, provider = self:GetUnitPrice(itemId)
-    if provider and provider:find("Auctionator", 1, true) then
+    if provider and (provider:find("Auctionator", 1, true) or provider == "Blizzard AH" or provider == "Cole AH Scan") then
       usesAuction = true
-      local age = provider == "Auctionator (quantity)" and 0 or self:GetAuctionAge(itemId)
+      local age
+      if provider == "Auctionator (quantity)" then
+        age = 0
+      elseif provider == "Blizzard AH" or provider == "Cole AH Scan" then
+        age = SPP.VanillaScanner and SPP.VanillaScanner:GetStoredPriceAgeDays(itemId) or 0
+      else
+        age = self:GetAuctionAge(itemId)
+      end
       if age and (not oldest or age > oldest) then oldest = age end
     end
   end
   return usesAuction, oldest
 end
 
+function SPP.Price:GetPlanAuctionAgeSeconds(plan)
+  local usesAuction, oldestSeconds = false, nil
+  for itemId in pairs(plan and plan.shopping or {}) do
+    local _, provider = self:GetUnitPrice(itemId)
+    if provider and (provider:find("Auctionator", 1, true) or provider == "Blizzard AH" or provider == "Cole AH Scan") then
+      usesAuction = true
+      local ageSec
+      if provider == "Auctionator (quantity)" then
+        ageSec = 0
+      elseif provider == "Blizzard AH" or provider == "Cole AH Scan" then
+        ageSec = SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPriceAgeSeconds
+          and SPP.VanillaScanner:GetStoredPriceAgeSeconds(itemId) or 0
+      else
+        local ageDays = self:GetAuctionAge(itemId)
+        ageSec = ageDays and (ageDays * 86400) or 0
+      end
+      if ageSec and (not oldestSeconds or ageSec > oldestSeconds) then oldestSeconds = ageSec end
+    end
+  end
+  return usesAuction, oldestSeconds
+end
+
 function SPP.Price:GetUnitPrice(itemId)
-  local vendor = SPP.Data:GetVendorPrice(itemId)
-  if validPrice(vendor) then return vendor, "Vendor" end
+  local vendor, discountPct = SPP.Data:GetDiscountedVendorPrice(itemId)
+  if validPrice(vendor) then
+    return vendor, (discountPct and discountPct > 0) and string.format("Vendor (-%d%%)", discountPct) or "Vendor"
+  end
 
   local best, provider
   local manual = ColeProfessionPlannerDB and ColeProfessionPlannerDB.manualPrices and ColeProfessionPlannerDB.manualPrices[itemId]
@@ -99,55 +171,245 @@ function SPP.Price:GetUnitPrice(itemId)
   return best, provider
 end
 
+function SPP.Price:GetRecipeCostWithDiscount(recipe, options, discountPct)
+  if not recipe then return nil, false end
+  local R = SPP.R
+  local reagents = recipe[R.REAGENTS]
+  local total, hasVendorReagent = 0, false
+  for index = 1, #reagents, 2 do
+    local itemId, quantity = reagents[index], reagents[index + 1]
+    local price
+    if SPP.Data:IsStandardVendorReagent(itemId) then
+      hasVendorReagent = true
+      price = SPP.Data:GetDiscountedVendorPrice(itemId, discountPct)
+    else
+      price = self:GetEffectivePrice(itemId, options, {})
+    end
+    if not price then return nil, hasVendorReagent end
+    total = total + price * quantity
+  end
+  return total, hasVendorReagent
+end
+
 function SPP.Price:GetRecipeCost(recipe, options, visiting)
   local R = SPP.R
   local reagents = recipe[R.REAGENTS]
-  local total = 0
+  local total, cycled = 0, false
   visiting = visiting or {}
   for index = 1, #reagents, 2 do
     local itemId, quantity = reagents[index], reagents[index + 1]
-    local price = self:GetEffectivePrice(itemId, options, visiting)
-    if not price then return nil, itemId end
+    local price, subCycled = self:GetEffectivePrice(itemId, options, visiting)
+    if subCycled then cycled = true end
+    if not price then return nil, itemId, cycled end
     total = total + price * quantity
   end
-  return total
+  return total, nil, cycled
 end
 
-local function professionOptionKey(options)
-  if options.professionKey then return options.professionKey end
-  if not options.availableProfessions then return "all" end
+function SPP.Price:GetRecipeProfit(recipe, options)
+  if not recipe then return nil end
+  local outputItem = recipe[SPP.R.OUTPUT]
+  if not outputItem then return nil end
+  local craftCost = self:GetRecipeCost(recipe, options)
+  if not craftCost then return nil end
+  local sellUnit, sellProvider = self:GetAuctionPrice(outputItem)
+  if not validPrice(sellUnit) then return nil end
+  local outputQty = recipe[SPP.R.OUTPUT_QTY] or 1
+  local grossRevenue = sellUnit * outputQty
+  local ahCut = grossRevenue * AH_CUT
+  local netRevenue = grossRevenue - ahCut
+  local profit = netRevenue - craftCost
+  local margin = craftCost > 0 and (profit / craftCost) or nil
+  return profit, {
+    craftCost = craftCost,
+    sellUnit = sellUnit,
+    outputQty = outputQty,
+    grossRevenue = grossRevenue,
+    ahCut = ahCut,
+    netRevenue = netRevenue,
+    profit = profit,
+    margin = margin,
+    provider = sellProvider
+  }
+end
+
+local function getOutputLearnThresholds(profession)
+  SPP.Price.outputThresholds = SPP.Price.outputThresholds or {}
+  local cached = SPP.Price.outputThresholds[profession]
+  if cached then return cached end
+  local seen, list = {}, {}
+  for _, recipeList in pairs((SPP.Data and SPP.Data.outputs) or {}) do
+    for _, recipe in ipairs(recipeList) do
+      if recipe[SPP.R.PROFESSION] == profession then
+        local learn = recipe[SPP.R.LEARN] or 1
+        if not seen[learn] then
+          seen[learn] = true
+          table.insert(list, learn)
+        end
+      end
+    end
+  end
+  table.sort(list)
+  SPP.Price.outputThresholds[profession] = list
+  return list
+end
+
+local function snapRankToOutputThreshold(profession, rank)
+  if type(rank) ~= "number" then return rank end
+  local thresholds = getOutputLearnThresholds(profession)
+  local snapped = 0
+  for i = 1, #thresholds do
+    if thresholds[i] <= rank then
+      snapped = thresholds[i]
+    else
+      break
+    end
+  end
+  return snapped
+end
+
+local function getContextKey(options)
+  local maxExp = options.maxExpansion or 3
+  local maxPhase = options.maxPhase or 9
+  local acqVer = options._acquiredVersion or 0
+  local activeProf = options.activeProfession
+  local activeSkill = options.activeSkill
+  if not options.availableProfessions then
+    return maxExp .. ":" .. maxPhase .. ":all:" .. acqVer
+  end
+  local effectiveActiveRank
+  if activeProf and type(activeSkill) == "number" then
+    local baseRank = (options.professionRanks and options.professionRanks[activeProf]) or 0
+    effectiveActiveRank = snapRankToOutputThreshold(activeProf, math.max(activeSkill, baseRank))
+  end
+  if options._ctxKey
+    and options._ctxExp == maxExp
+    and options._ctxPhase == maxPhase
+    and options._ctxAcqVer == acqVer
+    and options._ctxActiveProf == activeProf
+    and options._ctxActiveRank == effectiveActiveRank
+    and options._ctxAvailRef == options.availableProfessions then
+    return options._ctxKey
+  end
   local names = {}
+  local ranks = options.professionRanks
   for profession, available in pairs(options.availableProfessions) do
-    if available then table.insert(names, profession) end
+    if available then
+      local rank = ranks and ranks[profession]
+      if activeProf == profession and effectiveActiveRank ~= nil then
+        rank = effectiveActiveRank
+      elseif rank ~= nil then
+        rank = snapRankToOutputThreshold(profession, rank)
+      end
+      table.insert(names, rank ~= nil and (profession .. ":" .. tostring(rank)) or profession)
+    end
   end
   table.sort(names)
-  return table.concat(names, ",")
+  local profKey = table.concat(names, ",")
+  if not activeSkill then options.professionKey = profKey end
+  local key = maxExp .. ":" .. maxPhase .. ":" .. acqVer .. ":" .. profKey
+  options._ctxKey = key
+  options._ctxExp = maxExp
+  options._ctxPhase = maxPhase
+  options._ctxAcqVer = acqVer
+  options._ctxActiveProf = activeProf
+  options._ctxActiveRank = effectiveActiveRank
+  options._ctxAvailRef = options.availableProfessions
+  return key
 end
 
-local function priceChoiceKey(itemId, options)
-  return itemId .. ":" .. tostring(options.maxExpansion or 3) .. ":" .. tostring(options.maxPhase or 9)
-    .. ":" .. professionOptionKey(options)
+function SPP.Price:GetContextKey(options)
+  return getContextKey(options or {})
+end
+
+local function getPriceBuckets(self, options)
+  local ctxKey = getContextKey(options)
+  local craftBuckets = self.craftBuckets
+  if not craftBuckets then
+    craftBuckets = {}
+    self.craftBuckets = craftBuckets
+  end
+  local choiceBuckets = self.choiceBuckets
+  if not choiceBuckets then
+    choiceBuckets = {}
+    self.choiceBuckets = choiceBuckets
+  end
+  local craftBucket = craftBuckets[ctxKey]
+  local choiceBucket = choiceBuckets[ctxKey]
+  if not craftBucket then
+    craftBucket = {}
+    choiceBucket = {}
+    craftBuckets[ctxKey] = craftBucket
+    choiceBuckets[ctxKey] = choiceBucket
+  end
+  return craftBucket, choiceBucket
 end
 
 function SPP.Price:CanCraftRecipe(recipe, options)
+  if not recipe then return false end
+  if SPP.Data and SPP.Data.IsCooldownRecipe and SPP.Data:IsCooldownRecipe(recipe) then
+    return false
+  end
   if not options or not options.availableProfessions then return true end
-  return options.availableProfessions[recipe[SPP.R.PROFESSION]] == true
+  local prof = recipe[SPP.R.PROFESSION]
+  if options.availableProfessions[prof] ~= true then return false end
+
+  local learn = recipe[SPP.R.LEARN] or 1
+  local ranks = options.professionRanks
+  local rankCap
+  if options.activeProfession == prof and type(options.activeSkill) == "number" then
+    rankCap = math.max(options.activeSkill, (ranks and ranks[prof]) or 0)
+  elseif ranks and ranks[prof] ~= nil then
+    rankCap = ranks[prof]
+  end
+  if rankCap ~= nil and learn > rankCap then
+    return false
+  end
+
+  -- Do not decompose intermediates via specialization-locked recipes unless the player has that specialization.
+  if ranks and SPP.Data and SPP.Data.GetRecipeSpecialization then
+    local reqSpec = SPP.Data:GetRecipeSpecialization(recipe, options.maxExpansion or 2, options.maxPhase or 9)
+    if reqSpec then
+      local hasSpec = (options.knownRecipes and options.knownRecipes[reqSpec])
+        or (IsSpellKnown and IsSpellKnown(reqSpec))
+        or (IsPlayerSpell and IsPlayerSpell(reqSpec))
+      if not hasSpec then return false end
+    end
+  end
+
+  -- Do not decompose intermediates via non-trainer (vendor/drop/quest/reputation) recipes unless
+  -- the recipe is already known on this character/alt or already acquired earlier in this route.
+  if ranks and SPP.Data and SPP.Data.IsCommonRecipe
+    and not SPP.Data:IsCommonRecipe(recipe, options.maxExpansion or 2, options.maxPhase or 9) then
+    local spellId = recipe[SPP.R.SPELL]
+    local known = (options.knownRecipes and options.knownRecipes[spellId])
+      or (options.acquiredRecipes and options.acquiredRecipes[spellId])
+      or (IsSpellKnown and IsSpellKnown(spellId))
+      or (IsPlayerSpell and IsPlayerSpell(spellId))
+      or (SPP.Client and SPP.Client.GetCharactersKnowingRecipe and #SPP.Client:GetCharactersKnowingRecipe(spellId) > 0)
+    if not known then return false end
+  end
+
+  return true
 end
 
 function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   options = options or {}
   visiting = visiting or {}
-  local key = priceChoiceKey(itemId, options)
-  if self.craftCache[key] ~= nil then return self.craftCache[key] or nil end
-  if visiting[itemId] then return self:GetUnitPrice(itemId) end
+  local craftBucket, choiceBucket = getPriceBuckets(self, options)
+  local cached = craftBucket[itemId]
+  if cached ~= nil then return cached or nil, false end
+  if visiting[itemId] then return self:GetUnitPrice(itemId), true end
   visiting[itemId] = true
 
   local best, buyProvider = self:GetUnitPrice(itemId)
   local choice = best and { type = "buy" } or nil
+  local dependedOnCycle = false
   for _, recipe in ipairs(SPP.Data.outputs[itemId] or {}) do
     if self:CanCraftRecipe(recipe, options)
       and SPP.Data:IsAvailable(recipe[SPP.R.EXPANSION], recipe[SPP.R.PHASE], options.maxExpansion or 3, options.maxPhase or 9) then
-      local cost = self:GetRecipeCost(recipe, options, visiting)
+      local cost, _, subCycled = self:GetRecipeCost(recipe, options, visiting)
+      if subCycled then dependedOnCycle = true end
       local isBulkLeatherUpgrade = BULK_LEATHER_UPGRADES[recipe[SPP.R.SPELL]]
       local reliableBulkPrices = true
       if isBulkLeatherUpgrade then
@@ -175,7 +437,8 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
       local outputs = entry.reverse and conversion[5] or conversion[6]
       local inputCost, outputQuantity = 0, nil
       for index = 1, #inputs, 2 do
-        local price = self:GetEffectivePrice(inputs[index], options, visiting)
+        local price, subCycled = self:GetEffectivePrice(inputs[index], options, visiting)
+        if subCycled then dependedOnCycle = true end
         if not price then inputCost = nil break end
         inputCost = inputCost + price * inputs[index + 1]
       end
@@ -190,18 +453,30 @@ function SPP.Price:GetEffectivePrice(itemId, options, visiting)
   end
 
   visiting[itemId] = nil
-  self.craftCache[key] = best or false
-  self.choiceCache[key] = choice or false
-  return best
+  local isRoot = next(visiting) == nil
+  if not dependedOnCycle or isRoot then
+    craftBucket[itemId] = best or false
+    choiceBucket[itemId] = choice or false
+  end
+  return best, dependedOnCycle and not isRoot
 end
 
-function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, visiting)
+function SPP.Price:GetChoice(itemId, options)
+  options = options or {}
+  local craftBucket, choiceBucket = getPriceBuckets(self, options)
+  local cachedPrice = craftBucket[itemId]
+  if cachedPrice ~= nil then
+    return choiceBucket[itemId] or nil, cachedPrice or nil
+  end
+  local price = self:GetEffectivePrice(itemId, options, {})
+  return choiceBucket[itemId] or nil, price
+end
+
+function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, visiting, prepOps)
   options = options or {}
   shopping = shopping or {}
   visiting = visiting or {}
-  local key = priceChoiceKey(itemId, options)
-  self:GetEffectivePrice(itemId, options, {})
-  local choice = self.choiceCache[key]
+  local choice = self:GetChoice(itemId, options)
   if visiting[itemId] or not choice or choice.type == "buy" then
     shopping[itemId] = (shopping[itemId] or 0) + quantity
     return shopping
@@ -211,9 +486,23 @@ function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, vis
   if choice.type == "recipe" then
     local recipe = choice.recipe
     local outputQuantity = recipe[SPP.R.OUTPUT_QTY] or 1
+    local craftsNeeded = quantity / outputQuantity
     local reagents = recipe[SPP.R.REAGENTS]
+    local directInputs = prepOps and {} or nil
     for index = 1, #reagents, 2 do
-      self:AddShoppingMaterials(reagents[index], quantity * reagents[index + 1] / outputQuantity, options, shopping, visiting)
+      local reqItem = reagents[index]
+      local reqQty = craftsNeeded * reagents[index + 1]
+      if directInputs then directInputs[reqItem] = (directInputs[reqItem] or 0) + reqQty end
+      self:AddShoppingMaterials(reqItem, reqQty, options, shopping, visiting, prepOps)
+    end
+    if prepOps then
+      table.insert(prepOps, {
+        recipe = recipe,
+        outputItem = itemId,
+        outputQty = quantity,
+        crafts = craftsNeeded,
+        inputs = directInputs
+      })
     end
   elseif choice.type == "conversion" then
     local entry = choice.entry
@@ -225,20 +514,42 @@ function SPP.Price:AddShoppingMaterials(itemId, quantity, options, shopping, vis
       if outputs[index] == itemId then outputQuantity = outputs[index + 1] break end
     end
     for index = 1, #inputs, 2 do
-      self:AddShoppingMaterials(inputs[index], quantity * inputs[index + 1] / outputQuantity, options, shopping, visiting)
+      self:AddShoppingMaterials(inputs[index], quantity * inputs[index + 1] / outputQuantity, options, shopping, visiting, prepOps)
     end
   end
   visiting[itemId] = nil
   return shopping
 end
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
+function SPP.Price:FormatProviderName(provider)
+  if not provider then return nil end
+  local pct = provider:match("^Vendor %(%-(%d+)%%%)$")
+  if pct then return T("Vendor (-%d%%)", tonumber(pct)) end
+  return T(provider)
+end
+
 function SPP.Price:GetProviderLabel()
   local providers = {}
-  if Auctionator then table.insert(providers, "Auctionator") end
-  if Atr_GetAuctionBuyout and not Auctionator then table.insert(providers, "Auctionator") end
+  local useAuc = self:IsAuctionatorPricesEnabled()
+  if useAuc and (Auctionator or Atr_GetAuctionBuyout) then
+    table.insert(providers, "Auctionator")
+  end
+  local fullMeta = SPP.VanillaScanner and SPP.VanillaScanner.GetFullScanMeta and SPP.VanillaScanner:GetFullScanMeta()
+  if fullMeta and (fullMeta.itemCount or 0) > 0 then
+    table.insert(providers, T("Cole AH (%d items, %s)", fullMeta.itemCount, SPP.VanillaScanner:GetFullScanAgeText()))
+  end
   if TSM_API or TSMAPI then table.insert(providers, "TSM") end
   if AucAdvanced then table.insert(providers, "Auctioneer") end
-  if #providers == 0 then return "Manual / vendor prices" end
+  if #providers == 0 then
+    if SPP.VanillaScanner and SPP.VanillaScanner.GetApiMode and SPP.VanillaScanner:GetApiMode() then
+      return T("Blizzard AH (built-in)")
+    end
+    return T("Manual / vendor prices")
+  end
   return table.concat(providers, ", ")
 end
 
@@ -248,28 +559,33 @@ function SPP.Price:GetProviderDiagnostics(itemId)
     if ok and validPrice(value) then
       table.insert(result, name .. ": " .. SPP:FormatMoney(value))
     elseif ok then
-      table.insert(result, name .. ": no price data")
+      table.insert(result, T("%s: no price data", name))
     else
-      table.insert(result, name .. ": error - " .. tostring(value or detail))
+      table.insert(result, T("%s: error - %s", name, tostring(value or detail)))
     end
   end
 
+  if SPP.VanillaScanner and SPP.VanillaScanner.GetStoredPrice then
+    local vanillaPrice = SPP.VanillaScanner:GetStoredPrice(itemId)
+    addResult("Blizzard AH", true, vanillaPrice)
+  end
+
   if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "ColeProfessionPlanner", itemId)
+    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
     addResult("Auctionator", ok, value)
   else
-    table.insert(result, "Auctionator: API unavailable")
+    table.insert(result, T("Auctionator: API unavailable"))
   end
 
   if TSM_API and TSM_API.GetCustomPriceValue then
     local ok, value, detail = pcall(TSM_API.GetCustomPriceValue, "dbmarket", "i:" .. itemId)
     addResult("TSM dbmarket", ok, value, detail)
   else
-    table.insert(result, "TSM dbmarket: API unavailable")
+    table.insert(result, T("TSM dbmarket: API unavailable"))
   end
 
   local appHelperLoaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("TradeSkillMaster_AppHelper")
     or IsAddOnLoaded and IsAddOnLoaded("TradeSkillMaster_AppHelper")
-  table.insert(result, "TSM AppHelper: " .. (appHelperLoaded and "loaded" or "not loaded"))
+  table.insert(result, T(appHelperLoaded and "TSM AppHelper: loaded" or "TSM AppHelper: not loaded"))
   return result
 end
