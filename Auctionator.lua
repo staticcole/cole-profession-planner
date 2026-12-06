@@ -137,6 +137,9 @@ function SPP.Auctionator:ReceiveEvent(eventName, results)
     and Auctionator.IncrementalScan.Events.PricesProcessed
   if (fullScanEnd and eventName == fullScanEnd) or (incScanEnd and eventName == incScanEnd) then
     if SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled() then
+      if ColeProfessionPlannerDB and ColeProfessionPlannerDB.volumePrices then
+        wipe(ColeProfessionPlannerDB.volumePrices)
+      end
       SPP.Price:ClearCache()
       if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
       if SPP.CraftList and SPP.CraftList.UpdateManager then SPP.CraftList:UpdateManager() end

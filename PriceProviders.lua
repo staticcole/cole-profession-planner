@@ -34,7 +34,8 @@ end
 
 function SPP.Price:HasAuctionator()
   return (Auctionator ~= nil and Auctionator.API ~= nil and Auctionator.API.v1 ~= nil
-      and Auctionator.API.v1.GetAuctionPriceByItemID ~= nil)
+      and (Auctionator.API.v1.GetAuctionPriceByItemLink ~= nil
+        or Auctionator.API.v1.GetAuctionPriceByItemID ~= nil))
     or Atr_GetAuctionBuyout ~= nil
     or (Auctionator ~= nil and Auctionator.Database ~= nil and Auctionator.Database.GetPrice ~= nil)
 end
@@ -52,18 +53,30 @@ function SPP.Price:SetAuctionatorPricesEnabled(enabled)
   return self:IsAuctionatorPricesEnabled()
 end
 
-function SPP.Price:GetAuctionatorDirectPrice(itemId)
+function SPP.Price:GetAuctionatorDirectPrice(itemId, itemLink)
   if not self:IsAuctionatorPricesEnabled() then return nil end
-  if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-    local ok, value = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, CALLER, itemId)
-    if ok and validPrice(value) then return value, "Auctionator" end
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if api then
+    if type(itemLink) == "string" and itemLink ~= "" and api.GetAuctionPriceByItemLink then
+      local ok, value = pcall(api.GetAuctionPriceByItemLink, CALLER, itemLink)
+      if ok and validPrice(value) then return value, "Auctionator" end
+    end
+    if itemId and api.GetAuctionPriceByItemID then
+      local ok, value = pcall(api.GetAuctionPriceByItemID, CALLER, itemId)
+      if ok and validPrice(value) then return value, "Auctionator" end
+    end
   end
   if Atr_GetAuctionBuyout then
-    local ok, value = pcall(Atr_GetAuctionBuyout, itemId)
-    if ok and validPrice(value) then return value, "Auctionator (legacy)" end
+    local target = (type(itemLink) == "string" and itemLink ~= "") and itemLink or itemId
+    if target then
+      local ok, value = pcall(Atr_GetAuctionBuyout, target)
+      if ok and validPrice(value) then return value, "Auctionator (legacy)" end
+    end
   end
-  if Auctionator and Auctionator.Database and Auctionator.Database.GetPrice then
-    local ok, value = pcall(Auctionator.Database.GetPrice, itemId)
+  if Auctionator and Auctionator.Database and Auctionator.Database.GetPrice and itemId then
+    local ok, value = pcall(Auctionator.Database.GetPrice, Auctionator.Database, tostring(itemId))
+    if ok and validPrice(value) then return value, "Auctionator" end
+    ok, value = pcall(Auctionator.Database.GetPrice, itemId)
     if ok and validPrice(value) then return value, "Auctionator" end
   end
   return nil

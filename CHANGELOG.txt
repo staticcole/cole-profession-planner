@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.68-tbc
+----------
+
+- Matched Auctionator tooltip prices on random-suffix gear and bag items by querying Auctionator with the exact item link (instead of only the base item ID).
+- Ensured item tooltips pull single-unit Auctionator buyout prices directly without being shadowed by older multi-stack range scan averages, and cleared stale range-scan overrides automatically whenever Auctionator finishes a scan.
+
 0.9.67-tbc
 ----------
 
