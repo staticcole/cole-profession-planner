@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.67-tbc
+----------
+
+- Added WoW Forever Legacy Talent "Working Overtime" support (+4% per rank, up to +20% multiplicative skill-up chance on yellow and green recipes) with automatic rank detection, a Settings sidebar dropdown (WoW Forever only), and /cole overtime <auto|0-5>.
+- Added Craft Cost (and Craft Profit after the 5% AH cut when an AH price is available) to tooltips of craftable items in bags, Auction House, and chat, including multi-output and bulk ammo recipes.
+- Added an explicit Materials (to buy) + Recipe Cost (Vendor / AH) = Step Total breakdown when hovering leveling route steps.
+
 0.9.66-tbc
 ----------
 

@@ -1393,12 +1393,23 @@ function SPP.UI:CreatePlanRow(parent, index)
     if stepCraftCost then
       GameTooltip:AddDoubleLine(T("Cost per craft"), formatTooltipCoins(stepCraftCost), 0.7, 0.8, 1, 1, 1, 1)
     end
-    if (self.step.acquisitionCost or 0) > 0 then
-      GameTooltip:AddDoubleLine(T("Recipe Cost"), formatTooltipCoins(self.step.acquisitionCost), 0.7, 0.8, 1, 1, 0.82, 0.2)
+    local acqCost = self.step.acquisitionCost or 0
+    local grossCost = self.step.grossCost or self.step.cost or 0
+    local matBuyCost = math.max(0, grossCost - acqCost)
+    local showVendorRecovery = SPP.UI.plan and SPP.UI.plan.subtractVendorSell and (self.step.vendorRecovery or 0) > 0
+    if acqCost > 0 or self.step.usedInventory or showVendorRecovery then
+      GameTooltip:AddDoubleLine(T("Materials (to buy)"), formatTooltipCoins(matBuyCost), 0.7, 0.8, 1, 1, 1, 1)
     end
-    if SPP.UI.plan and SPP.UI.plan.subtractVendorSell and (self.step.vendorRecovery or 0) > 0 then
-      GameTooltip:AddDoubleLine(T("Gross Material Cost"), formatTooltipCoins(self.step.grossCost or self.step.cost), 0.7, 0.8, 1, 1, 1, 1)
+    if acqCost > 0 then
+      local acqLabel = self.step.acquisitionKind == "vendor" and T("Recipe Cost (Vendor)")
+        or (self.step.acquisitionKind == "auction" and T("Recipe Cost (AH)") or T("Recipe Cost"))
+      GameTooltip:AddDoubleLine(acqLabel, formatTooltipCoins(acqCost), 0.7, 0.8, 1, 1, 0.82, 0.2)
+    end
+    if showVendorRecovery then
       GameTooltip:AddDoubleLine(T("Vendor Sellback"), "-" .. formatTooltipCoins(self.step.vendorRecovery), 0.7, 0.8, 1, 0.45, 1, 0.45)
+    end
+    if acqCost > 0 or self.step.usedInventory or showVendorRecovery then
+      GameTooltip:AddDoubleLine(T("Step Total"), formatTooltipCoins(self.step.cost or 0), 0.7, 0.8, 1, 1, 0.92, 0.55)
     end
     if self.step.mandatory then
       if self.step.recipe[SPP.R.REQUIRED] then
@@ -2783,7 +2794,69 @@ function SPP.UI:Create()
     (ColeProfessionPlannerDB and ColeProfessionPlannerDB.vendorDiscount ~= nil) and ColeProfessionPlannerDB.vendorDiscount or "auto",
     currentDiscountLabel())
 
-  local cbShift = yShift - 42
+  if client.isForever then
+    self.overtimeLabel = label(self.settingsPanel, T("Working Overtime"), "GameFontNormalSmall")
+    self.overtimeLabel:SetPoint("TOPLEFT", 12, -277 + yShift)
+    local function overtimeChoices()
+      local detRank, detPct = 0, 0
+      if SPP.Data and SPP.Data.DetectWorkingOvertimeRank then
+        detRank, detPct = SPP.Data:DetectWorkingOvertimeRank()
+      end
+      return {
+        { value = "auto", label = T("Auto (%d/5, +%d%%)", detRank or 0, detPct or 0) },
+        { value = 0, label = T("0/5 (0%)") },
+        { value = 1, label = "1/5 (+4%)" },
+        { value = 2, label = "2/5 (+8%)" },
+        { value = 3, label = "3/5 (+12%)" },
+        { value = 4, label = "4/5 (+16%)" },
+        { value = 5, label = "5/5 (+20%)" }
+      }
+    end
+    local function currentOvertimeLabel()
+      local saved = ColeProfessionPlannerDB and ColeProfessionPlannerDB.workingOvertimeRank
+      local pct, rank = 0, 0
+      if SPP.Data and SPP.Data.GetWorkingOvertimeInfo then
+        pct, rank = SPP.Data:GetWorkingOvertimeInfo()
+      end
+      if saved == nil then return T("Auto (%d/5, +%d%%)", rank or 0, pct or 0) end
+      if (rank or 0) == 0 then return T("0/5 (0%)") end
+      return string.format("%d/5 (+%d%%)", rank, pct)
+    end
+    self.getCurrentOvertimeLabel = currentOvertimeLabel
+    self.overtimeMenu = dropdown(self.settingsPanel, 198, overtimeChoices, function(value)
+      if value == "auto" then
+        ColeProfessionPlannerDB.workingOvertimeRank = nil
+      else
+        ColeProfessionPlannerDB.workingOvertimeRank = tonumber(value)
+      end
+      if SPP.Data and SPP.Data.ClearOvertimeCache then SPP.Data:ClearOvertimeCache() end
+      self:SetDropdownSelection(self.overtimeMenu, value, currentOvertimeLabel())
+      if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+      if self.plan and not self.plan.priceDiscovery then
+        self:BuildPlan()
+      else
+        self:Refresh()
+      end
+    end)
+    positionDropdown(self.overtimeMenu, self.settingsPanel, 4, -292 + yShift)
+    self:SetDropdownSelection(self.overtimeMenu,
+      (ColeProfessionPlannerDB and ColeProfessionPlannerDB.workingOvertimeRank ~= nil) and ColeProfessionPlannerDB.workingOvertimeRank or "auto",
+      currentOvertimeLabel())
+    hookOrSet(self.overtimeMenu, "OnEnter", function(control)
+      GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
+      GameTooltip:SetText(T("Working Overtime (Legacy Talent)"))
+      GameTooltip:AddLine(T("Increases skill-up chance on yellow and green recipes by +4% per rank (up to +20% at 5/5)."), 1, 1, 1, true)
+      GameTooltip:AddLine(T("Auto detects your active Legacy Talent rank; set manually if needed."), 0.75, 0.9, 0.75, true)
+      GameTooltip:Show()
+    end)
+    hookOrSet(self.overtimeMenu, "OnLeave", function() GameTooltip:Hide() end)
+  else
+    self.overtimeLabel = nil
+    self.overtimeMenu = nil
+    self.getCurrentOvertimeLabel = nil
+  end
+
+  local cbShift = client.isForever and (yShift - 88) or (yShift - 42)
   self.useBags = CreateFrame("CheckButton", nil, self.settingsPanel, "UICheckButtonTemplate")
   self.useBags:SetSize(20, 20)
   self.useBags:SetPoint("TOPLEFT", 10, -240 + cbShift)
@@ -4223,6 +4296,12 @@ function SPP.UI:ApplyLocale()
     local val = (ColeProfessionPlannerDB and ColeProfessionPlannerDB.vendorDiscount ~= nil)
       and ColeProfessionPlannerDB.vendorDiscount or "auto"
     self:SetDropdownSelection(self.discountMenu, val, self.getCurrentDiscountLabel())
+  end
+  if self.overtimeLabel then self.overtimeLabel:SetText(T("Working Overtime")) end
+  if self.overtimeMenu and self.getCurrentOvertimeLabel then
+    local val = (ColeProfessionPlannerDB and ColeProfessionPlannerDB.workingOvertimeRank ~= nil)
+      and ColeProfessionPlannerDB.workingOvertimeRank or "auto"
+    self:SetDropdownSelection(self.overtimeMenu, val, self.getCurrentOvertimeLabel())
   end
   if self.phaseMenu then
     self:SetDropdownSelection(self.phaseMenu, self.phase, phaseLabel(self.expansion, self.phase))
