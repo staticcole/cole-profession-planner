@@ -1249,8 +1249,8 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
   local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId)
   local price, record, priceProvider
   if SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled()
-    and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator() and SPP.Price.GetAuctionPrice then
-    price, priceProvider = SPP.Price:GetAuctionPrice(itemId)
+    and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator() and SPP.Price.GetAuctionatorDirectPrice then
+    price, priceProvider = SPP.Price:GetAuctionatorDirectPrice(itemId, itemLink)
   end
   if not price then
     price, record, priceProvider = self:GetStoredPrice(itemId)
@@ -1351,6 +1351,10 @@ function SPP.VanillaScanner:InstallTooltipHooks()
       if not itemLink and tooltip and tooltip.GetItem then
         local _, link = tooltip:GetItem()
         itemLink = link
+      end
+      if not itemLink and data and data.guid and C_Item and C_Item.GetItemLinkByGUID then
+        local ok, link = pcall(C_Item.GetItemLinkByGUID, data.guid)
+        if ok and type(link) == "string" and link ~= "" then itemLink = link end
       end
       if not itemId and itemLink then
         itemId = tonumber(itemLink:match("item:(%d+)"))
