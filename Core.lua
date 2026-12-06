@@ -24,6 +24,8 @@ safeRegisterEvent(addon, "MERCHANT_SHOW")
 safeRegisterEvent(addon, "MERCHANT_UPDATE")
 safeRegisterEvent(addon, "AUCTION_HOUSE_SHOW")
 safeRegisterEvent(addon, "BAG_UPDATE_DELAYED")
+safeRegisterEvent(addon, "TRAIT_CONFIG_UPDATED")
+safeRegisterEvent(addon, "SPELLS_CHANGED")
 
 local function currentTime()
   local serverTime = GetServerTime and GetServerTime() or nil
@@ -199,6 +201,44 @@ local function slashCommand(message)
     end
     if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
     if SPP.UI and SPP.UI.frame and SPP.UI.frame:IsShown() then SPP.UI:Refresh() end
+  elseif command == "overtime" then
+    local val = rest:lower()
+    if val == "auto" or val == "clear" then
+      ColeProfessionPlannerDB.workingOvertimeRank = nil
+      if SPP.Data and SPP.Data.ClearOvertimeCache then SPP.Data:ClearOvertimeCache() end
+      local pct, rank = SPP.Data:GetWorkingOvertimeInfo()
+      print("|cff75c94fCole:|r " .. T("Working Overtime set to auto (%d/5, +%d%%).", rank, pct))
+    else
+      local num = tonumber(val)
+      local rank = nil
+      if num and num >= 0 and num <= 5 and num == math.floor(num) then
+        rank = num
+      elseif num and (num == 8 or num == 12 or num == 16 or num == 20) then
+        rank = math.floor(num / 4)
+      end
+      if rank ~= nil then
+        ColeProfessionPlannerDB.workingOvertimeRank = rank
+        if SPP.Data and SPP.Data.ClearOvertimeCache then SPP.Data:ClearOvertimeCache() end
+        print("|cff75c94fCole:|r " .. T("Working Overtime set to %d/5 (+%d%%).", rank, rank * 4))
+      else
+        local pct, activeRank = SPP.Data:GetWorkingOvertimeInfo()
+        print("|cff75c94fCole:|r " .. T("current Working Overtime: %d/5 (+%d%%). Usage: /cole overtime <auto|0-5>", activeRank, pct))
+      end
+    end
+    if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+    if SPP.UI and SPP.UI.frame then
+      if SPP.UI.overtimeMenu and SPP.UI.getCurrentOvertimeLabel then
+        local saved = ColeProfessionPlannerDB and ColeProfessionPlannerDB.workingOvertimeRank
+        SPP.UI:SetDropdownSelection(SPP.UI.overtimeMenu, saved ~= nil and saved or "auto", SPP.UI.getCurrentOvertimeLabel())
+      end
+      if SPP.UI.frame:IsShown() then
+        if SPP.UI.mode == "planner" and SPP.UI.plan and not SPP.UI.plan.priceDiscovery then
+          SPP.UI:BuildPlan()
+        else
+          SPP.UI:Refresh()
+        end
+      end
+    end
   elseif command == "scan" then
     local action = rest:lower()
     if action == "stop" or action == "cancel" then
@@ -287,6 +327,7 @@ local function slashCommand(message)
     print(T("  /cole tooltips  - toggle item & recipe tooltip prices"))
     print(T("  /cole auctionator  - toggle pulling AH prices from Auctionator"))
     print(T("  /cole discount <auto|0|5|10|15|20>  - set or auto-detect vendor discount"))
+    print(T("  /cole overtime <auto|0-5>  - set or auto-detect Working Overtime rank (WoW Forever)"))
     print(T("  /cole list [search|clear]  - manage, search, or clear Cole Craft List"))
     print(T("  /cole phase <1-6|auto>  - override or restore content phase"))
     print(T("  /cole price <itemId> <12g34s56c>  - set manual unit price"))
@@ -523,6 +564,14 @@ addon:SetScript("OnEvent", function(_, event, name)
   elseif event == "BAG_UPDATE_DELAYED" then
     if SPP.Companion then SPP.Companion:Update() end
     if SPP.UI and SPP.UI.OnBagsUpdated then SPP.UI:OnBagsUpdated() end
+  elseif event == "TRAIT_CONFIG_UPDATED" or event == "SPELLS_CHANGED" then
+    if SPP.Data and SPP.Data.ClearOvertimeCache then SPP.Data:ClearOvertimeCache() end
+    if SPP.UI and SPP.UI.overtimeMenu and SPP.UI.getCurrentOvertimeLabel then
+      local saved = ColeProfessionPlannerDB and ColeProfessionPlannerDB.workingOvertimeRank
+      SPP.UI:SetDropdownSelection(SPP.UI.overtimeMenu, saved ~= nil and saved or "auto", SPP.UI.getCurrentOvertimeLabel())
+    end
+    if SPP.RecipeOverlay and SPP.RecipeOverlay.Update then SPP.RecipeOverlay:Update() end
+    if SPP.Companion then SPP.Companion:Update() end
   elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then
     scheduleVendorRecipeScan()
   elseif event == "AUCTION_HOUSE_SHOW" then

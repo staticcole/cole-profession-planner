@@ -1593,11 +1593,13 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   table.sort(seasonalExclusions, function(a, b) return a[SPP.R.LEARN] < b[SPP.R.LEARN] end)
   local skippedMissingPriceCount = 0
   for _ in pairs(skippedMissingItems) do skippedMissingPriceCount = skippedMissingPriceCount + 1 end
+  local overtimePct = SPP.Data and SPP.Data.GetWorkingOvertimeInfo and SPP.Data:GetWorkingOvertimeInfo() or 0
   local selectionText = (routeMode == "fast"
     and T("Fast: up to %d-point blocks, %d%% faster to switch", BLOCK_SKILL_POINTS, math.floor(FAST_SWITCH_THRESHOLD * 100 + 0.5))
     or T("Economy: optimal cost (%.1f%% switch threshold)", ECONOMY_SWITCH_THRESHOLD * 100))
     .. (options.includeVendorRecipes and T(" | vendor trips allowed") or T(" | no vendor travel"))
     .. (subtractVendorSell and T(" | vendor sellback") or "")
+    .. (overtimePct > 0 and T(" | Working Overtime +%d%%", overtimePct) or "")
     .. (#skippedProgressionRecipes > 0 and T(" | missing requirements skipped") or "")
   local plan = {
     profession = profession, fromSkill = startSkill, toSkill = targetSkill,

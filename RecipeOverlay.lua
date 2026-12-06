@@ -169,6 +169,9 @@ local function showBarTooltip(region, breakdown, recipeName)
     and T("%.0f%% (~%.2f crafts / point)", breakdown.chance * 100, breakdown.expectedCrafts or 1)
     or T("0% (no skill-up)")
   GameTooltip:AddDoubleLine(T("Chance right now"), pctText, 0.7, 0.8, 1, 1, 0.82, 0)
+  if (breakdown.overtimeBonusPct or 0) > 0 then
+    GameTooltip:AddDoubleLine(T("Working Overtime"), string.format("+%d%%", breakdown.overtimeBonusPct), 0.7, 0.8, 1, 0.45, 1, 0.55)
+  end
   GameTooltip:AddLine(" ")
   if breakdown.orangeSpan > 0 then
     GameTooltip:AddDoubleLine(

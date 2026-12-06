@@ -1124,8 +1124,10 @@ function SPP.VanillaScanner:AppendRecipePricing(tooltip, recipe)
 
   if craftCost then
     local activePct = SPP.Data and SPP.Data.GetVendorDiscountInfo and SPP.Data:GetVendorDiscountInfo() or 0
-    local cost0, hasVendorReagent = SPP.Price.GetRecipeCostWithDiscount
-      and SPP.Price:GetRecipeCostWithDiscount(recipe, priceOpts, 0) or nil, false
+    local cost0, hasVendorReagent = nil, false
+    if SPP.Price and SPP.Price.GetRecipeCostWithDiscount then
+      cost0, hasVendorReagent = SPP.Price:GetRecipeCostWithDiscount(recipe, priceOpts, 0)
+    end
     local costLabel = (hasVendorReagent and activePct > 0)
       and T("Craft Cost (-%d%%)", activePct) or T("Craft Cost")
     tooltip:AddDoubleLine(costLabel, formatTooltipCoins(craftCost), 1, 0.82, 0, 1, 1, 1)
@@ -1177,6 +1179,63 @@ function SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId)
   return self:AppendRecipePricing(tooltip, recipe)
 end
 
+function SPP.VanillaScanner:GetCraftedItemPricing(itemId)
+  if not itemId or not SPP.Data or not SPP.Data.outputs or not SPP.Price or not SPP.Price.GetRecipeCost then
+    return nil
+  end
+  local recipes = SPP.Data.outputs[itemId]
+  if not recipes or #recipes == 0 then return nil end
+
+  local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
+  local maxExpansion = (SPP.UI and SPP.UI.expansion) or (client and client.expansion) or 2
+  local maxPhase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6
+  local available = SPP.Client and SPP.Client.GetAvailableProfessions and SPP.Client:GetAvailableProfessions() or nil
+  local ranks = SPP.Client and SPP.Client.GetAvailableProfessionRanks and SPP.Client:GetAvailableProfessionRanks() or nil
+  if available and not next(available) then available = nil end
+
+  local bestNonCd, bestAny = nil, nil
+  for _, recipe in ipairs(recipes) do
+    local exp = recipe[SPP.R.EXPANSION] or 1
+    local phase = recipe[SPP.R.PHASE] or 1
+    if not SPP.Data.IsAvailable or SPP.Data:IsAvailable(exp, phase, maxExpansion, maxPhase) then
+      local recipeProf = recipe[SPP.R.PROFESSION]
+      local profAvail = available
+      if available and recipeProf and not available[recipeProf] then
+        profAvail = {}
+        for k, v in pairs(available) do profAvail[k] = v end
+        profAvail[recipeProf] = true
+      end
+      local priceOpts = {
+        maxExpansion = maxExpansion,
+        maxPhase = maxPhase,
+        availableProfessions = profAvail,
+        professionRanks = ranks,
+        activeProfession = recipeProf,
+        activeSkill = math.max((ranks and recipeProf and ranks[recipeProf]) or 0, recipe[SPP.R.LEARN] or 1)
+      }
+      local craftCost = SPP.Price:GetRecipeCost(recipe, priceOpts)
+      if craftCost and craftCost > 0 then
+        local outputQty = math.max(1, tonumber(recipe[SPP.R.OUTPUT_QTY]) or 1)
+        local unitCost = craftCost / outputQty
+        local isCd = SPP.Data.IsCooldownRecipe and SPP.Data:IsCooldownRecipe(recipe) or false
+        local candidate = {
+          recipe = recipe,
+          priceOpts = priceOpts,
+          craftCost = craftCost,
+          outputQty = outputQty,
+          unitCost = unitCost
+        }
+        if not isCd then
+          if not bestNonCd or unitCost < bestNonCd.unitCost then bestNonCd = candidate end
+        end
+        if not bestAny or unitCost < bestAny.unitCost then bestAny = candidate end
+      end
+    end
+  end
+
+  return bestNonCd or bestAny
+end
+
 function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
   if self.suppressItemTooltipOnce and (not GameTooltip or tooltip == GameTooltip) then
     self.suppressItemTooltipOnce = false
@@ -1200,8 +1259,9 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
     price, priceProvider = SPP.Price:GetAuctionPrice(itemId)
   end
   local recipe = SPP.Data and SPP.Data.GetRecipeByItem and SPP.Data:GetRecipeByItem(itemId) or nil
+  local crafted = (not recipe) and self:GetCraftedItemPricing(itemId) or nil
   local deMeta = SPP.Disenchant and SPP.Disenchant.GetItemMeta and SPP.Disenchant:GetItemMeta(itemLink or itemId) or nil
-  if not price and not (vendorBase and vendorBase > 0) and not sellPrice and not recipe and not deMeta then
+  if not price and not (vendorBase and vendorBase > 0) and not sellPrice and not recipe and not crafted and not deMeta then
     return
   end
 
@@ -1224,6 +1284,42 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
 
   if sellPrice and sellPrice > 0 then
     tooltip:AddDoubleLine(T("Vendor Sell"), formatTooltipCoins(sellPrice), 1, 0.82, 0, 1, 1, 1)
+  end
+
+  if crafted then
+    local isBulk = crafted.outputQty > 10
+    local displayCost = isBulk and crafted.craftCost or math.max(1, math.floor(crafted.unitCost + 0.5))
+    local activePct = SPP.Data and SPP.Data.GetVendorDiscountInfo and SPP.Data:GetVendorDiscountInfo() or 0
+    local _, hasVendorReagent = nil, false
+    if SPP.Price and SPP.Price.GetRecipeCostWithDiscount then
+      _, hasVendorReagent = SPP.Price:GetRecipeCostWithDiscount(crafted.recipe, crafted.priceOpts, 0)
+    end
+    local costLabel
+    if isBulk then
+      costLabel = (hasVendorReagent and activePct > 0)
+        and T("Craft Cost (x%d, -%d%%)", crafted.outputQty, activePct)
+        or T("Craft Cost (x%d)", crafted.outputQty)
+    else
+      costLabel = (hasVendorReagent and activePct > 0)
+        and T("Craft Cost (-%d%%)", activePct)
+        or T("Craft Cost")
+    end
+    tooltip:AddDoubleLine(costLabel, formatTooltipCoins(displayCost), 1, 0.82, 0, 1, 1, 1)
+    if price and price > 0 then
+      local grossRevenue = isBulk and (price * crafted.outputQty) or price
+      local netRevenue = math.floor(grossRevenue * 0.95 + 0.5)
+      local profit = netRevenue - displayCost
+      local sign = profit >= 0 and "+" or "-"
+      local marginText = displayCost > 0
+        and string.format(" (%s%.0f%%)", profit >= 0 and "+" or "", (profit / displayCost) * 100) or ""
+      local r, g, b = profit >= 0 and 0.1 or 1, profit >= 0 and 1 or 0.25, profit >= 0 and 0.1 or 0.25
+      local profitLabel = isBulk and T("Craft Profit (x%d)", crafted.outputQty) or T("Craft Profit")
+      tooltip:AddDoubleLine(
+        profitLabel,
+        sign .. formatTooltipCoins(math.abs(profit)) .. marginText,
+        1, 0.82, 0, r, g, b
+      )
+    end
   end
 
   if recipe and SPP.Data and SPP.Data.GetPrimarySourceLabel then

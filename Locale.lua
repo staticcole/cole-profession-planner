@@ -663,7 +663,25 @@ local RU = {
   ["Turn off to use only Cole's built-in AH scanner (and TSM/Auctioneer fallbacks)."] = "Выключите, чтобы использовать только встроенный сканер Cole (и фоллбэки TSM/Auctioneer).",
   ["Auctionator price sync enabled."] = "Синхронизация цен с Auctionator включена.",
   ["Auctionator price sync disabled (using built-in AH scan)."] = "Синхронизация цен с Auctionator отключена (используется встроенный скан).",
-  ["  /cole auctionator  - toggle pulling AH prices from Auctionator"] = "  /cole auctionator  - вкл/выкл подтягивание цен из Auctionator"
+  ["  /cole auctionator  - toggle pulling AH prices from Auctionator"] = "  /cole auctionator  - вкл/выкл подтягивание цен из Auctionator",
+  ["Working Overtime"] = "Сверхурочные",
+  ["Working Overtime (Legacy Talent)"] = "Сверхурочные (талант наследия)",
+  ["Increases skill-up chance on yellow and green recipes by +4% per rank (up to +20% at 5/5)."] = "Увеличивает шанс прокачки навыка на жёлтых и зелёных рецептах на +4% за ранг (до +20% при 5/5).",
+  ["Auto detects your active Legacy Talent rank; set manually if needed."] = "Авто определяет текущий ранг таланта наследия; при необходимости можно задать вручную.",
+  ["Auto (%d/5, +%d%%)"] = "Авто (%d/5, +%d%%)",
+  ["0/5 (0%)"] = "0/5 (0%)",
+  [" | Working Overtime +%d%%"] = " | Сверхурочные +%d%%",
+  ["Working Overtime set to auto (%d/5, +%d%%)."] = "Сверхурочные: режим авто (%d/5, +%d%%).",
+  ["Working Overtime set to %d/5 (+%d%%)."] = "Сверхурочные установлены: %d/5 (+%d%%).",
+  ["current Working Overtime: %d/5 (+%d%%). Usage: /cole overtime <auto|0-5>"] = "текущий бонус «Сверхурочные»: %d/5 (+%d%%). Использование: /cole overtime <auto|0-5>",
+  ["  /cole overtime <auto|0-5> - set WoW Forever Working Overtime talent rank"] = "  /cole overtime <auto|0-5> - задать ранг таланта «Сверхурочные» (WoW Forever)",
+  ["Craft Cost (x%d)"] = "Себестоимость (x%d)",
+  ["Craft Cost (x%d, -%d%%)"] = "Себестоимость (x%d, -%d%%)",
+  ["Craft Profit (x%d)"] = "Профит (x%d)",
+  ["Materials (to buy)"] = "Материалы (докупка)",
+  ["Recipe Cost (Vendor)"] = "Рецепт (вендор)",
+  ["Recipe Cost (AH)"] = "Рецепт (аукцион)",
+  ["Step Total"] = "Итого за шаг"
 }
 
 local function detectClientLanguage()

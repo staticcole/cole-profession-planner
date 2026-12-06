@@ -787,6 +787,118 @@ function SPP.Data:GetRecipeByName(name, profession)
   return nil
 end
 
+local WORKING_OVERTIME_SPELL = 1225451
+local WORKING_OVERTIME_MAX_RANK = 5
+local WORKING_OVERTIME_PCT_PER_RANK = 4
+
+function SPP.Data:ClearOvertimeCache()
+  self._overtimeCache = nil
+end
+
+function SPP.Data:DetectWorkingOvertimeRank()
+  local isForever = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo().isForever
+  if not isForever then return 0, 0 end
+
+  -- 1. Check active passive player aura (most direct on 12.x engine)
+  if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, WORKING_OVERTIME_SPELL)
+    if ok and type(aura) == "table" then
+      local pts = aura.points and tonumber(aura.points[1]) or nil
+      if pts and pts > 0 and pts <= (WORKING_OVERTIME_MAX_RANK * WORKING_OVERTIME_PCT_PER_RANK) then
+        local rank = math.max(1, math.min(WORKING_OVERTIME_MAX_RANK, math.floor((pts / WORKING_OVERTIME_PCT_PER_RANK) + 0.5)))
+        return rank, pts
+      end
+      local apps = tonumber(aura.applications)
+      if apps and apps > 0 and apps <= WORKING_OVERTIME_MAX_RANK then
+        return apps, apps * WORKING_OVERTIME_PCT_PER_RANK
+      end
+    end
+  end
+
+  -- 2. Check modern C_Traits configs (Legacy talent tree on WoW Forever)
+  if C_Traits and C_Traits.GetConfigIDsBySystemID and C_Traits.GetConfigInfo
+    and C_Traits.GetTreeNodes and C_Traits.GetNodeInfo and C_Traits.GetEntryInfo and C_Traits.GetDefinitionInfo then
+    local checkedConfigs = {}
+    local function scanConfig(configId)
+      if not configId or checkedConfigs[configId] then return nil end
+      checkedConfigs[configId] = true
+      local okCfg, cfg = pcall(C_Traits.GetConfigInfo, configId)
+      if not okCfg or type(cfg) ~= "table" or type(cfg.treeIDs) ~= "table" then return nil end
+      for _, treeId in ipairs(cfg.treeIDs) do
+        local okNodes, nodes = pcall(C_Traits.GetTreeNodes, treeId)
+        if okNodes and type(nodes) == "table" then
+          for _, nodeId in ipairs(nodes) do
+            local okNode, node = pcall(C_Traits.GetNodeInfo, configId, nodeId)
+            if okNode and type(node) == "table" then
+              local rank = tonumber(node.activeRank) or tonumber(node.currentRank) or 0
+              if rank > 0 then
+                local entryIds = node.entryIDs or (node.activeEntry and { node.activeEntry.entryID }) or {}
+                for _, entryId in ipairs(entryIds) do
+                  local okEntry, entry = pcall(C_Traits.GetEntryInfo, configId, entryId)
+                  if okEntry and type(entry) == "table" and entry.definitionID then
+                    local okDef, def = pcall(C_Traits.GetDefinitionInfo, entry.definitionID)
+                    if okDef and type(def) == "table" and def.spellID == WORKING_OVERTIME_SPELL then
+                      local clamped = math.max(0, math.min(WORKING_OVERTIME_MAX_RANK, math.floor(rank)))
+                      return clamped, clamped * WORKING_OVERTIME_PCT_PER_RANK
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+      return nil
+    end
+    for sysId = 1, 20 do
+      local okIds, ids = pcall(C_Traits.GetConfigIDsBySystemID, sysId)
+      if okIds and type(ids) == "table" then
+        for _, cfgId in ipairs(ids) do
+          local r, p = scanConfig(cfgId)
+          if r and r > 0 then return r, p end
+        end
+      end
+    end
+  end
+
+  -- 3. Fallback: parse spell description if the passive spell is known
+  local known = (IsSpellKnown and IsSpellKnown(WORKING_OVERTIME_SPELL))
+    or (IsPlayerSpell and IsPlayerSpell(WORKING_OVERTIME_SPELL))
+  if known and C_Spell and C_Spell.GetSpellDescription then
+    local ok, desc = pcall(C_Spell.GetSpellDescription, WORKING_OVERTIME_SPELL)
+    if ok and type(desc) == "string" then
+      local pct = tonumber(desc:match("(%d+)%%"))
+      if pct and pct > 0 and pct <= (WORKING_OVERTIME_MAX_RANK * WORKING_OVERTIME_PCT_PER_RANK) then
+        local rank = math.max(1, math.min(WORKING_OVERTIME_MAX_RANK, math.floor((pct / WORKING_OVERTIME_PCT_PER_RANK) + 0.5)))
+        return rank, pct
+      end
+    end
+  end
+
+  return 0, 0
+end
+
+function SPP.Data:GetWorkingOvertimeInfo()
+  local isForever = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo().isForever
+  if not isForever then return 0, 0, false end
+  local saved = ColeProfessionPlannerDB and ColeProfessionPlannerDB.workingOvertimeRank
+  local cached = self._overtimeCache
+  if cached and cached.saved == saved and cached.isForever == isForever then
+    return cached.pct, cached.rank, cached.isManual
+  end
+  local rank, pct, isManual
+  if type(saved) == "number" then
+    rank = math.max(0, math.min(WORKING_OVERTIME_MAX_RANK, math.floor(saved + 0.5)))
+    pct = rank * WORKING_OVERTIME_PCT_PER_RANK
+    isManual = true
+  else
+    rank, pct = self:DetectWorkingOvertimeRank()
+    isManual = false
+  end
+  self._overtimeCache = { saved = saved, isForever = isForever, pct = pct, rank = rank, isManual = isManual }
+  return pct, rank, isManual
+end
+
 function SPP.Data:GetSkillupBreakdown(recipe, skill)
   if not recipe then return nil end
   local R = SPP.R
@@ -797,6 +909,7 @@ function SPP.Data:GetSkillupBreakdown(recipe, skill)
   local gray = math.max(green, recipe[R.GRAY] or green)
   local current = skill or learn
   local chance = self:GetSkillupChance(recipe, current)
+  local overtimeBonusPct = self:GetWorkingOvertimeInfo()
   local color = self:GetColor(recipe, current)
   local orangeSpan = math.max(0, yellow - orange)
   local yellowSpan = math.max(0, green - yellow)
@@ -817,6 +930,7 @@ function SPP.Data:GetSkillupBreakdown(recipe, skill)
     skill = current,
     color = color,
     chance = chance,
+    overtimeBonusPct = overtimeBonusPct or 0,
     expectedCrafts = chance > 0 and (1 / chance) or nil,
     orangeSpan = orangeSpan,
     yellowSpan = yellowSpan,
@@ -834,11 +948,17 @@ function SPP.Data:GetSkillupChance(recipe, skill)
   if skill < recipe[R.LEARN] then return 0 end
   local orange, yellow, green, gray = recipe[R.ORANGE], recipe[R.YELLOW], recipe[R.GREEN], recipe[R.GRAY]
   if orange > 0 and yellow > 0 and skill < yellow then return 1 end
+  local baseChance = 0
   if yellow > 0 and green > yellow and skill < green then
-    return 1 - 0.5 * ((skill - yellow) / (green - yellow))
+    baseChance = 1 - 0.5 * ((skill - yellow) / (green - yellow))
+  elseif green > 0 and gray > green and skill < gray then
+    baseChance = 0.5 * (1 - ((skill - green) / (gray - green)))
+  else
+    return 0
   end
-  if green > 0 and gray > green and skill < gray then
-    return 0.5 * (1 - ((skill - green) / (gray - green)))
+  local bonusPct = self:GetWorkingOvertimeInfo()
+  if bonusPct and bonusPct > 0 then
+    return math.min(1, baseChance * (1 + bonusPct / 100))
   end
-  return 0
+  return baseChance
 end
