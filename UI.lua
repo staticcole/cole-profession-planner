@@ -1366,6 +1366,14 @@ function SPP.UI:CreatePlanRow(parent, index)
         GameTooltip:AddDoubleLine(T("Profession"), profName, 0.7, 0.8, 1, 1, 1, 1)
       end
       GameTooltip:AddDoubleLine(T("Expected crafts"), formatCraftCount(self.step.expectedCrafts), 0.7, 0.8, 1, 1, 1, 1)
+      if self.prepTotal and self.prepRemaining ~= nil then
+        local prepDoneCount = math.max(0, self.prepTotal - self.prepRemaining)
+        local progText = self.prepRemaining == 0
+          and T("Done (%d / %d)", self.prepTotal, self.prepTotal)
+          or T("%d / %d (%d left)", prepDoneCount, self.prepTotal, self.prepRemaining)
+        local pr, pg, pb = self.prepRemaining == 0 and 0.35 or 1, self.prepRemaining == 0 and 1 or 0.85, self.prepRemaining == 0 and 0.45 or 0.25
+        GameTooltip:AddDoubleLine(T("Progress"), progText, 0.7, 0.8, 1, pr, pg, pb)
+      end
       if self.step.prepOutputItem and (self.step.prepOutputQty or 0) > 0 then
         GameTooltip:AddDoubleLine(T("Produces"), SPP.Data:GetItemName(self.step.prepOutputItem) .. " x" .. formatQuantity(self.step.prepOutputQty), 0.7, 0.8, 1, 0.55, 1, 0.65)
       end
@@ -1392,11 +1400,26 @@ function SPP.UI:CreatePlanRow(parent, index)
       and SPP.Price:GetRecipeCost(self.step.recipe, { maxExpansion = SPP.UI.expansion, maxPhase = SPP.UI.phase }) or nil
     if stepCraftCost then
       GameTooltip:AddDoubleLine(T("Cost per craft"), formatTooltipCoins(stepCraftCost), 0.7, 0.8, 1, 1, 1, 1)
+      local skillSpan = math.max(0, (self.step.toSkill or 0) - (self.step.fromSkill or 0))
+      if skillSpan > 0 and (self.step.expectedCrafts or 0) > 0 then
+        local avgPerSkill = math.floor(((self.step.expectedCrafts * stepCraftCost) / skillSpan) + 0.5)
+        GameTooltip:AddDoubleLine(T("Avg cost / +1 skill"), formatTooltipCoins(avgPerSkill), 0.7, 0.8, 1, 0.85, 0.95, 1)
+      end
     end
     local acqCost = self.step.acquisitionCost or 0
     local grossCost = self.step.grossCost or self.step.cost or 0
     local matBuyCost = math.max(0, grossCost - acqCost)
+    local bagSavings = 0
+    if self.step.usedInventory and stepCraftCost and (self.step.expectedCrafts or 0) > 0 then
+      local fullMatCost = self.step.expectedCrafts * stepCraftCost
+      if fullMatCost > matBuyCost + 1 then
+        bagSavings = math.floor((fullMatCost - matBuyCost) + 0.5)
+      end
+    end
     local showVendorRecovery = SPP.UI.plan and SPP.UI.plan.subtractVendorSell and (self.step.vendorRecovery or 0) > 0
+    if bagSavings > 0 then
+      GameTooltip:AddDoubleLine(T("Covered by bags"), "-" .. formatTooltipCoins(bagSavings), 0.7, 0.8, 1, 0.45, 1, 0.45)
+    end
     if acqCost > 0 or self.step.usedInventory or showVendorRecovery then
       GameTooltip:AddDoubleLine(T("Materials (to buy)"), formatTooltipCoins(matBuyCost), 0.7, 0.8, 1, 1, 1, 1)
     end
@@ -3057,10 +3080,23 @@ function SPP.UI:Create()
     if not self.plan or self.plan.priceDiscovery then return end
     GameTooltip:SetOwner(pill, "ANCHOR_BOTTOM")
     GameTooltip:SetText(T("Estimated Cost"), 1, 1, 1)
-    GameTooltip:AddDoubleLine(T("Gross Material Cost"), formatTooltipCoins(self.plan.grossCost or self.plan.totalCost), 1, 0.82, 0, 1, 1, 1)
+    local recipeTotal = 0
+    for _, step in ipairs(self.plan.steps or {}) do
+      recipeTotal = recipeTotal + (step.acquisitionCost or 0)
+    end
+    local gross = self.plan.grossCost or self.plan.totalCost or 0
+    local matTotal = math.max(0, gross - recipeTotal)
+    if recipeTotal > 0 then
+      GameTooltip:AddDoubleLine(T("Materials (to buy)"), formatTooltipCoins(matTotal), 1, 0.82, 0, 1, 1, 1)
+      GameTooltip:AddDoubleLine(T("Recipes"), formatTooltipCoins(recipeTotal), 1, 0.82, 0, 1, 0.82, 0.2)
+    else
+      GameTooltip:AddDoubleLine(T("Gross Material Cost"), formatTooltipCoins(gross), 1, 0.82, 0, 1, 1, 1)
+    end
     if self.plan.subtractVendorSell and (self.plan.vendorRecovery or 0) > 0 then
       GameTooltip:AddDoubleLine(T("Vendor Sellback"), "-" .. formatTooltipCoins(self.plan.vendorRecovery), 1, 0.82, 0, 0.45, 1, 0.45)
-      GameTooltip:AddDoubleLine(T("Net Route Cost"), formatTooltipCoins(self.plan.totalCost), 1, 0.82, 0, 1, 1, 1)
+    end
+    if recipeTotal > 0 or (self.plan.subtractVendorSell and (self.plan.vendorRecovery or 0) > 0) then
+      GameTooltip:AddDoubleLine(T("Net Route Cost"), formatTooltipCoins(self.plan.totalCost), 1, 0.82, 0, 1, 0.92, 0.55)
     end
     GameTooltip:Show()
   end)
@@ -3799,6 +3835,8 @@ function SPP.UI:UpdatePlanRows()
         local totalPrep = math.max(1, math.ceil((step.expectedCrafts or 1) - 0.001))
         local remPrep = prepRemaining and prepRemaining[stepIndex]
         local prepDone = remPrep ~= nil and remPrep == 0
+        row.prepTotal = totalPrep
+        row.prepRemaining = remPrep
         row.skill:SetTextColor(prepDone and 0.35 or 0.45, prepDone and 0.92 or 0.88, prepDone and 0.45 or 1)
         row.name:SetText(SPP.Data:GetRecipeName(step.recipe))
         row.name:SetTextColor(prepDone and 0.55 or 0.68, prepDone and 0.96 or 0.92, prepDone and 0.62 or 1)
@@ -3811,7 +3849,8 @@ function SPP.UI:UpdatePlanRows()
         if prepDone then
           row.crafts:SetText("|cff40e659" .. T("Done") .. "|r")
         elseif remPrep ~= nil and remPrep < totalPrep then
-          row.crafts:SetText(string.format("|cffffd200%d|r/%d", remPrep, totalPrep))
+          local donePrep = math.max(0, totalPrep - remPrep)
+          row.crafts:SetText(string.format("|cffffd200%d|r/%d", donePrep, totalPrep))
         else
           row.crafts:SetText(formatCraftCount(step.expectedCrafts))
         end

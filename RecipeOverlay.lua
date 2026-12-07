@@ -160,7 +160,103 @@ function SPP.RecipeOverlay:FormatBreakpointsText(breakdown)
     breakdown.orange, breakdown.yellow, breakdown.green, breakdown.gray)
 end
 
-local function showBarTooltip(region, breakdown, recipeName)
+local function getActiveRouteForProfession(profession)
+  if not profession then return nil end
+  if SPP.UI and SPP.UI.plan and not SPP.UI.plan.priceDiscovery and SPP.UI.plan.profession == profession then
+    return SPP.UI.plan
+  end
+  if SPP.Companion and SPP.Companion.activePlan and not SPP.Companion.activePlan.priceDiscovery
+    and SPP.Companion.activePlan.profession == profession then
+    return SPP.Companion.activePlan
+  end
+  return nil
+end
+
+local function computeRouteComparison(recipe, breakdown, costSummary)
+  local costPerSkill = nil
+  if costSummary and costSummary.craftCost and breakdown and breakdown.chance and breakdown.chance > 0 then
+    costPerSkill = math.floor((costSummary.craftCost / breakdown.chance) + 0.5)
+  end
+  local prof = recipe and recipe[SPP.R.PROFESSION] or nil
+  local plan = getActiveRouteForProfession(prof)
+  local skill = breakdown and breakdown.skill or nil
+  if not plan or not skill then
+    return { costPerSkill = costPerSkill }
+  end
+  local matchedStep = nil
+  for _, step in ipairs(plan.steps or {}) do
+    if step and not step.prep and not step.rankUnlock and not step.gathering
+      and step.fromSkill and step.toSkill and skill >= step.fromSkill and skill < step.toSkill then
+      matchedStep = step
+      break
+    end
+  end
+  if not matchedStep or not matchedStep.recipe then
+    return { costPerSkill = costPerSkill }
+  end
+  local inRoute = (matchedStep.recipe == recipe)
+    or (recipe and matchedStep.recipe[SPP.R.SPELL] == recipe[SPP.R.SPELL])
+  local routeCostPerSkill = nil
+  if not inRoute and SPP.Price and SPP.Price.GetRecipeCost and SPP.Data and SPP.Data.GetSkillupChance then
+    local routeCraftCost = SPP.Price:GetRecipeCost(matchedStep.recipe, costSummary and costSummary.priceOptions or nil)
+    local routeChance = SPP.Data:GetSkillupChance(matchedStep.recipe, skill)
+    if routeCraftCost and routeChance and routeChance > 0 then
+      routeCostPerSkill = math.floor((routeCraftCost / routeChance) + 0.5)
+    end
+  end
+  return {
+    costPerSkill = costPerSkill,
+    step = matchedStep,
+    inRoute = inRoute,
+    routeCostPerSkill = routeCostPerSkill,
+    routeName = SPP.Data:GetRecipeName(matchedStep.recipe),
+    skill = skill
+  }
+end
+
+local function appendRouteComparisonLines(tooltip, cmp)
+  if not cmp then return end
+  if cmp.costPerSkill then
+    tooltip:AddDoubleLine(T("Cost per +1 skill"), formatCoins(cmp.costPerSkill), 0.7, 0.8, 1, 1, 1, 1)
+  end
+  if cmp.step then
+    if cmp.inRoute then
+      tooltip:AddDoubleLine(
+        T("Route at skill %d", cmp.skill),
+        T("In current route (%d - %d)", cmp.step.fromSkill, cmp.step.toSkill),
+        0.7, 0.8, 1, 0.35, 1, 0.45
+      )
+    elseif cmp.routeName then
+      if cmp.routeCostPerSkill and cmp.costPerSkill and cmp.routeCostPerSkill < cmp.costPerSkill then
+        local savings = cmp.costPerSkill - cmp.routeCostPerSkill
+        tooltip:AddDoubleLine(
+          T("Route at skill %d", cmp.skill),
+          T("%s (%s / +1)", cmp.routeName, formatCoins(cmp.routeCostPerSkill)),
+          0.7, 0.8, 1, 1, 0.82, 0.2
+        )
+        tooltip:AddDoubleLine(
+          T("Why not in route"),
+          T("Route recipe saves %s per +1 skill", formatCoins(savings)),
+          0.7, 0.8, 1, 0.55, 1, 0.55
+        )
+      elseif cmp.routeCostPerSkill then
+        tooltip:AddDoubleLine(
+          T("Route at skill %d", cmp.skill),
+          T("%s (%s / +1)", cmp.routeName, formatCoins(cmp.routeCostPerSkill)),
+          0.7, 0.8, 1, 1, 0.82, 0.2
+        )
+      else
+        tooltip:AddDoubleLine(
+          T("Route at skill %d", cmp.skill),
+          cmp.routeName,
+          0.7, 0.8, 1, 1, 0.82, 0.2
+        )
+      end
+    end
+  end
+end
+
+local function showBarTooltip(region, breakdown, recipeName, routeCmp)
   if not breakdown then return end
   GameTooltip:SetOwner(region, "ANCHOR_TOP")
   GameTooltip:SetText(T("%s — Skill-up chance", recipeName or T("Recipe")), 1, 1, 1)
@@ -170,8 +266,15 @@ local function showBarTooltip(region, breakdown, recipeName)
     or T("0% (no skill-up)")
   GameTooltip:AddDoubleLine(T("Chance right now"), pctText, 0.7, 0.8, 1, 1, 0.82, 0)
   if (breakdown.overtimeBonusPct or 0) > 0 then
-    GameTooltip:AddDoubleLine(T("Working Overtime"), string.format("+%d%%", breakdown.overtimeBonusPct), 0.7, 0.8, 1, 0.45, 1, 0.55)
+    local otValue = string.format("+%d%%", breakdown.overtimeBonusPct)
+    if (breakdown.color == "yellow" or breakdown.color == "green") and breakdown.chance > 0 then
+      local basePct = math.floor((breakdown.chance / (1 + breakdown.overtimeBonusPct / 100)) * 100 + 0.5)
+      local boostedPct = math.floor(breakdown.chance * 100 + 0.5)
+      otValue = string.format("+%d%% (%d%% -> %d%%)", breakdown.overtimeBonusPct, basePct, boostedPct)
+    end
+    GameTooltip:AddDoubleLine(T("Working Overtime"), otValue, 0.7, 0.8, 1, 0.45, 1, 0.55)
   end
+  appendRouteComparisonLines(GameTooltip, routeCmp)
   GameTooltip:AddLine(" ")
   if breakdown.orangeSpan > 0 then
     GameTooltip:AddDoubleLine(
@@ -198,7 +301,7 @@ local function showBarTooltip(region, breakdown, recipeName)
   GameTooltip:Show()
 end
 
-local function showCostTooltip(region, costSummary, recipeName)
+local function showCostTooltip(region, costSummary, recipeName, routeCmp)
   if not costSummary then return end
   GameTooltip:SetOwner(region, "ANCHOR_TOP")
   GameTooltip:SetText(T("%s — Craft Cost", recipeName or T("Recipe")), 1, 1, 1)
@@ -262,6 +365,10 @@ local function showCostTooltip(region, costSummary, recipeName)
       local r, g, b = de.deProfit >= 0 and 0.1 or 1, de.deProfit >= 0 and 1 or 0.25, de.deProfit >= 0 and 0.1 or 0.25
       GameTooltip:AddDoubleLine(T("DE Profit"), formatSignedMoney(de.deProfit) .. marginText, 0.72, 0.52, 1, r, g, b)
     end
+  end
+  if routeCmp and (routeCmp.costPerSkill or routeCmp.step) then
+    GameTooltip:AddLine(" ")
+    appendRouteComparisonLines(GameTooltip, routeCmp)
   end
   GameTooltip:Show()
 end
@@ -369,7 +476,7 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   barFrame.marker:SetVertexColor(1, 1, 1, 1)
 
   barFrame:SetScript("OnEnter", function(region)
-    showBarTooltip(region, panel.breakdown, panel.recipeName)
+    showBarTooltip(region, panel.breakdown, panel.recipeName, panel.routeComparison)
   end)
   barFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
   barFrame:SetScript("OnSizeChanged", function()
@@ -397,7 +504,7 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   constrainLine(panel.profitText, 14)
 
   costFrame:SetScript("OnEnter", function(region)
-    showCostTooltip(region, panel.costSummary, panel.recipeName)
+    showCostTooltip(region, panel.costSummary, panel.recipeName, panel.routeComparison)
   end)
   costFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
   panel.costFrame = costFrame
@@ -541,6 +648,8 @@ function SPP.RecipeOverlay:Update(parent, mode)
 
   local costSummary = self:ComputeCostSummary(recipe, selected)
   panel.costSummary = costSummary
+  local routeCmp = computeRouteComparison(recipe, breakdown, costSummary)
+  panel.routeComparison = routeCmp
   if costSummary.craftCost then
     panel.costText:SetText(T("Craft cost: |cffffffff%s|r", formatCoins(costSummary.craftCost)))
   elseif costSummary.missingCount > 0 then
@@ -564,6 +673,13 @@ function SPP.RecipeOverlay:Update(parent, mode)
       formatCoins(details.grossRevenue), color, formatSignedMoney(costSummary.profit), margin))
   elseif de and de.deGross then
     panel.profitText:SetText(T("DE: |cffc896ff%s|r  (hover for drop chances)", formatCoins(de.deGross)))
+  elseif routeCmp and routeCmp.inRoute and routeCmp.costPerSkill then
+    panel.profitText:SetText(T("|cff40e659In route|r  •  +1 skill: |cffffffff%s|r", formatCoins(routeCmp.costPerSkill)))
+  elseif routeCmp and not routeCmp.inRoute and routeCmp.routeCostPerSkill and routeCmp.costPerSkill and routeCmp.routeCostPerSkill < routeCmp.costPerSkill then
+    panel.profitText:SetText(T("+1 skill: |cffffffff%s|r  •  |cffffd34eRoute: %s|r",
+      formatCoins(routeCmp.costPerSkill), formatCoins(routeCmp.routeCostPerSkill)))
+  elseif routeCmp and routeCmp.costPerSkill then
+    panel.profitText:SetText(T("+1 skill: |cffffffff%s|r  (hover for details)", formatCoins(routeCmp.costPerSkill)))
   elseif recipe and recipe[SPP.R.OUTPUT] then
     panel.profitText:SetText(T("AH output price not cached (hover for reagent costs)"))
   else

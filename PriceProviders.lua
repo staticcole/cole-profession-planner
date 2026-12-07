@@ -53,31 +53,42 @@ function SPP.Price:SetAuctionatorPricesEnabled(enabled)
   return self:IsAuctionatorPricesEnabled()
 end
 
+local function hasRandomSuffix(itemLink)
+  if type(itemLink) ~= "string" then return false end
+  local suffix = tonumber(itemLink:match("item:%d+:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:]+)"))
+  return suffix ~= nil and suffix ~= 0
+end
+
+function SPP.Price:HasRandomSuffix(itemLink)
+  return hasRandomSuffix(itemLink)
+end
+
 function SPP.Price:GetAuctionatorDirectPrice(itemId, itemLink)
   if not self:IsAuctionatorPricesEnabled() then return nil end
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  local suffixed = hasRandomSuffix(itemLink)
   if api then
     if type(itemLink) == "string" and itemLink ~= "" and api.GetAuctionPriceByItemLink then
       local ok, value = pcall(api.GetAuctionPriceByItemLink, CALLER, itemLink)
-      if ok and validPrice(value) then return value, "Auctionator" end
+      if ok and validPrice(value) then return value, "Auctionator", "exact" end
     end
     if itemId and api.GetAuctionPriceByItemID then
       local ok, value = pcall(api.GetAuctionPriceByItemID, CALLER, itemId)
-      if ok and validPrice(value) then return value, "Auctionator" end
+      if ok and validPrice(value) then return value, "Auctionator", suffixed and "base" or "exact" end
     end
   end
   if Atr_GetAuctionBuyout then
     local target = (type(itemLink) == "string" and itemLink ~= "") and itemLink or itemId
     if target then
       local ok, value = pcall(Atr_GetAuctionBuyout, target)
-      if ok and validPrice(value) then return value, "Auctionator (legacy)" end
+      if ok and validPrice(value) then return value, "Auctionator (legacy)", "exact" end
     end
   end
   if Auctionator and Auctionator.Database and Auctionator.Database.GetPrice and itemId then
     local ok, value = pcall(Auctionator.Database.GetPrice, Auctionator.Database, tostring(itemId))
-    if ok and validPrice(value) then return value, "Auctionator" end
+    if ok and validPrice(value) then return value, "Auctionator", suffixed and "base" or "exact" end
     ok, value = pcall(Auctionator.Database.GetPrice, itemId)
-    if ok and validPrice(value) then return value, "Auctionator" end
+    if ok and validPrice(value) then return value, "Auctionator", suffixed and "base" or "exact" end
   end
   return nil
 end
