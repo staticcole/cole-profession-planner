@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.69-tbc
+----------
+
+- Added Cost per +1 skill and live route comparison to the Professions window overlay (shows whether the selected recipe is in your active route or how much cheaper the route's chosen recipe is per skill point, plus base -> boosted Working Overtime chance).
+- Added Avg cost / +1 skill and Covered by bags savings to route step hover tooltips, and split Materials (to buy) vs Recipes in the Estimated Cost summary tooltip.
+- Fixed partial Prep progress display in the Planner table to count upward (done/total, e.g. 10/38 -> Done) with remaining count shown in the tooltip.
+- Added explicit fallback labels (Auction (base) / Auction (Cole)) in item tooltips whenever a suffixed or unlisted item falls back from Auctionator's exact item-link price.
+
 0.9.68-tbc
 ----------
 

@@ -1247,16 +1247,20 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
   local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId)
-  local price, record, priceProvider
-  if SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled()
-    and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator() and SPP.Price.GetAuctionatorDirectPrice then
-    price, priceProvider = SPP.Price:GetAuctionatorDirectPrice(itemId, itemLink)
+  local price, record, priceProvider, matchKind
+  local aucActive = SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled()
+    and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator()
+  local isSuffixed = SPP.Price and SPP.Price.HasRandomSuffix and SPP.Price:HasRandomSuffix(itemLink) or false
+  if aucActive and SPP.Price.GetAuctionatorDirectPrice then
+    price, priceProvider, matchKind = SPP.Price:GetAuctionatorDirectPrice(itemId, itemLink)
   end
   if not price then
     price, record, priceProvider = self:GetStoredPrice(itemId)
+    if price and isSuffixed then matchKind = "base" end
   end
   if not price and SPP.Price and SPP.Price.GetAuctionPrice then
     price, priceProvider = SPP.Price:GetAuctionPrice(itemId)
+    if price and isSuffixed then matchKind = "base" end
   end
   local recipe = SPP.Data and SPP.Data.GetRecipeByItem and SPP.Data:GetRecipeByItem(itemId) or nil
   local crafted = (not recipe) and self:GetCraftedItemPricing(itemId) or nil
@@ -1276,7 +1280,21 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
 
   if price then
     local age = record and record.timestamp and formatAge(currentTime() - record.timestamp) or ""
-    local leftLabel = age ~= "" and T("Auction (%s)", age) or T("Auction")
+    local isColeFallback = aucActive and (priceProvider == "Cole AH Scan" or priceProvider == "Blizzard AH")
+    local leftLabel
+    if isColeFallback then
+      if matchKind == "base" then
+        leftLabel = T("Auction (Cole, base)")
+      elseif age ~= "" then
+        leftLabel = T("Auction (Cole, %s)", age)
+      else
+        leftLabel = T("Auction (Cole)")
+      end
+    elseif matchKind == "base" then
+      leftLabel = age ~= "" and T("Auction (base, %s)", age) or T("Auction (base)")
+    else
+      leftLabel = age ~= "" and T("Auction (%s)", age) or T("Auction")
+    end
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(price), 1, 0.82, 0, 1, 1, 1)
   elseif recipe then
     tooltip:AddDoubleLine(T("Auction"), T("No AH price"), 1, 0.82, 0, 0.6, 0.6, 0.6)

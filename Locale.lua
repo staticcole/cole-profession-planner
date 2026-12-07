@@ -681,7 +681,27 @@ local RU = {
   ["Materials (to buy)"] = "Материалы (докупка)",
   ["Recipe Cost (Vendor)"] = "Рецепт (вендор)",
   ["Recipe Cost (AH)"] = "Рецепт (аукцион)",
-  ["Step Total"] = "Итого за шаг"
+  ["Step Total"] = "Итого за шаг",
+  ["Avg cost / +1 skill"] = "Средняя цена +1 навыка",
+  ["Cost per +1 skill"] = "Цена +1 навыка",
+  ["Covered by bags"] = "Из сумок (экономия)",
+  ["Recipes"] = "Рецепты",
+  ["Progress"] = "Прогресс",
+  ["Done (%d / %d)"] = "Готово (%d / %d)",
+  ["%d / %d (%d left)"] = "%d / %d (осталось %d)",
+  ["Route at skill %d"] = "В маршруте на %d",
+  ["In current route (%d - %d)"] = "В текущем маршруте (%d - %d)",
+  ["%s (%s / +1)"] = "%s (%s / +1)",
+  ["Why not in route"] = "Почему не в маршруте",
+  ["Route recipe saves %s per +1 skill"] = "Рецепт маршрута дешевле на %s за +1 навык",
+  ["|cff40e659In route|r  •  +1 skill: |cffffffff%s|r"] = "|cff40e659В маршруте|r  •  +1 навык: |cffffffff%s|r",
+  ["+1 skill: |cffffffff%s|r  •  |cffffd34eRoute: %s|r"] = "+1 навык: |cffffffff%s|r  •  |cffffd34eМаршрут: %s|r",
+  ["+1 skill: |cffffffff%s|r  (hover for details)"] = "+1 навык: |cffffffff%s|r  (наведите для деталей)",
+  ["Auction (base)"] = "Аукцион (база)",
+  ["Auction (base, %s)"] = "Аукцион (база, %s)",
+  ["Auction (Cole)"] = "Аукцион (Cole)",
+  ["Auction (Cole, %s)"] = "Аукцион (Cole, %s)",
+  ["Auction (Cole, base)"] = "Аукцион (Cole, база)"
 }
 
 local function detectClientLanguage()
