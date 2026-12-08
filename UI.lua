@@ -2305,10 +2305,13 @@ function SPP.UI:Create()
   self.ahProfitTab:SetPoint("LEFT", self.browserTab, "RIGHT", 5, 0)
   self.deProfitTab = button(frame, T("DE Profit"), 122, 24)
   self.deProfitTab:SetPoint("LEFT", self.ahProfitTab, "RIGHT", 5, 0)
+  self.fishingTab = button(frame, T("Fishing"), 96, 24)
+  self.fishingTab:SetPoint("LEFT", self.deProfitTab, "RIGHT", 5, 0)
   self.planTab:SetScript("OnClick", function() SPP.UI:SetMode("planner") end)
   self.browserTab:SetScript("OnClick", function() SPP.UI:SetMode("browser") end)
   self.ahProfitTab:SetScript("OnClick", function() SPP.UI:SetMode("ah-profit") end)
   self.deProfitTab:SetScript("OnClick", function() SPP.UI:SetMode("de-profit") end)
+  self.fishingTab:SetScript("OnClick", function() SPP.UI:SetMode("fishing") end)
   self.tabIndicator = frame:CreateTexture(nil, "OVERLAY")
   self.tabIndicator:SetHeight(2)
   self.tabIndicator:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -3196,11 +3199,21 @@ function SPP.UI:Create()
     self.shoppingStatus:SetText(message or "")
   end)
 
+  if SPP.Fishing and SPP.Fishing.CreateTabPanel then
+    self.fishingPanel = SPP.Fishing:CreateTabPanel(frame, {
+      createCard = createCard,
+      createStatPill = createStatPill,
+      button = button,
+      label = label,
+      constrainFontString = constrainFontString
+    })
+  end
+
   self:SetMode("planner")
 end
 
 function SPP.UI:SetMode(mode)
-  if mode ~= "browser" and mode ~= "ah-profit" and mode ~= "de-profit" then
+  if mode ~= "browser" and mode ~= "ah-profit" and mode ~= "de-profit" and mode ~= "fishing" then
     mode = "planner"
   end
   self.mode = mode
@@ -3208,11 +3221,13 @@ function SPP.UI:SetMode(mode)
   self.browserPanel:SetShown(mode == "browser")
   self.planPanel:SetShown(mode == "planner")
   if self.analysisPanel then self.analysisPanel:SetShown(isAnalysis) end
+  if self.fishingPanel then self.fishingPanel:SetShown(mode == "fishing") end
   local tabMap = {
     planner = self.planTab,
     browser = self.browserTab,
     ["ah-profit"] = self.ahProfitTab,
-    ["de-profit"] = self.deProfitTab
+    ["de-profit"] = self.deProfitTab,
+    fishing = self.fishingTab
   }
   for key, tabBtn in pairs(tabMap) do
     if tabBtn and tabBtn.LockHighlight then
@@ -4287,6 +4302,7 @@ function SPP.UI:ApplyLocale()
   if self.browserTab then self.browserTab:SetText(T("Recipe Library")) end
   if self.ahProfitTab then self.ahProfitTab:SetText(T("AH Profit")) end
   if self.deProfitTab then self.deProfitTab:SetText(T("DE Profit")) end
+  if self.fishingTab then self.fishingTab:SetText(T("Fishing")) end
   if self.analysisScopeMyBtn then self.analysisScopeMyBtn:SetText(T("My Profs")) end
   if self.analysisScopeCurrBtn then self.analysisScopeCurrBtn:SetText(T("Current")) end
   if self.analysisScopeAllBtn then self.analysisScopeAllBtn:SetText(T("All Profs")) end
@@ -4388,6 +4404,8 @@ function SPP.UI:Refresh()
     self:UpdateBrowser()
   elseif self.mode == "ah-profit" or self.mode == "de-profit" then
     self:UpdateAnalysis()
+  elseif self.mode == "fishing" then
+    if SPP.Fishing and SPP.Fishing.RefreshTabPanel then SPP.Fishing:RefreshTabPanel() end
   else
     self:UpdatePlanRows()
     self:UpdateShoppingRows()

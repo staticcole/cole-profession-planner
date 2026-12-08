@@ -314,9 +314,31 @@ local function slashCommand(message)
     end
     SPP.CraftList:ShowCopyDialog(text)
     print("|cff75c94fCole:|r " .. text)
+  elseif command == "fish" or command == "fishing" or command == "angler" then
+    SPP.UI:Create()
+    SPP.UI:SetMode("fishing")
+    SPP.UI.frame:Show()
+    if SPP.UI.frame.Raise then SPP.UI.frame:Raise() end
+  elseif command == "fishbar" then
+    if SPP.Fishing then
+      local shown = SPP.Fishing:ToggleBar()
+      print("|cff75c94fCole:|r " .. T(shown and "Fishing Bar shown." or "Fishing Bar hidden."))
+    end
+  elseif command == "fishswap" then
+    if SPP.Fishing then
+      local _, msg = SPP.Fishing:SwapGear()
+      if msg then print("|cff75c94fCole:|r " .. msg) end
+    end
+  elseif command == "fishsound" then
+    if SPP.Fishing then
+      local _, msg = SPP.Fishing:ToggleSoundBoost()
+      if msg then print("|cff75c94fCole:|r " .. msg) end
+    end
   elseif command == "help" or command == "?" then
     print("|cff75c94f" .. T("Cole Profession Planner commands:") .. "|r")
     print(T("  /cole  - open or close the planner"))
+    print(T("  /cole fish  - open the Fishing (Angler) hub"))
+    print(T("  /cole fishbar | fishswap | fishsound  - toggle Fishing Bar, swap pole/gear, or boost splash SFX"))
     print(T("  /cole lang <auto|en|ru>  - switch interface language"))
     print(T("  /cole guide  - toggle docked profession mini-guide"))
     print(T("  /cole who <recipe>  - show which recorded characters can craft a recipe"))
@@ -482,6 +504,9 @@ addon:SetScript("OnEvent", function(_, event, name)
       if SPP.Auctionator and SPP.Auctionator.RegisterPriceUpdateEvents then
         SPP.Auctionator:RegisterPriceUpdateEvents()
       end
+      if SPP.Fishing and SPP.Fishing.Initialize then
+        SPP.Fishing:Initialize()
+      end
     end
   elseif event == "PLAYER_LOGIN" then
     SPP.Minimap:Create()
@@ -493,6 +518,9 @@ addon:SetScript("OnEvent", function(_, event, name)
     end
     if SPP.Auctionator and SPP.Auctionator.RegisterPriceUpdateEvents then
       SPP.Auctionator:RegisterPriceUpdateEvents()
+    end
+    if SPP.Fishing and SPP.Fishing.Initialize then
+      SPP.Fishing:Initialize()
     end
     SPP.CraftList:UpdateButtons()
     SPP.Client:RecordCharacterProfessions()
