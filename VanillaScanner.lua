@@ -1236,7 +1236,56 @@ function SPP.VanillaScanner:GetCraftedItemPricing(itemId)
   return bestNonCd or bestAny
 end
 
-function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
+local function isBoundLineText(text)
+  if type(text) ~= "string" or text == "" then return false end
+  local clean = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  if (ITEM_SOULBOUND and clean == ITEM_SOULBOUND)
+    or (ITEM_BIND_ON_PICKUP and clean == ITEM_BIND_ON_PICKUP)
+    or (ITEM_BIND_QUEST and clean == ITEM_BIND_QUEST)
+    or (ITEM_ACCOUNTBOUND and clean == ITEM_ACCOUNTBOUND)
+    or (ITEM_BNETACCOUNTBOUND and clean == ITEM_BNETACCOUNTBOUND) then
+    return true
+  end
+  if clean == "Soulbound" or clean == "Binds when picked up"
+    or clean == "Персональный предмет" or clean == "Становится персональным при получении" then
+    return true
+  end
+  return false
+end
+
+local function isTooltipItemBound(tooltip, data, itemId, itemLink)
+  if type(data) == "table" and type(data.lines) == "table" then
+    for i = 1, math.min(#data.lines, 8) do
+      local line = data.lines[i]
+      if line and isBoundLineText(line.leftText) then return true end
+    end
+  end
+  if tooltip and tooltip.NumLines and tooltip.GetName then
+    local name = tooltip:GetName()
+    if name then
+      local numLines = math.min(tooltip:NumLines() or 0, 8)
+      for i = 2, numLines do
+        local fs = _G and _G[name .. "TextLeft" .. i]
+        if fs and fs.GetText and isBoundLineText(fs:GetText()) then return true end
+      end
+    end
+  end
+  local ref = itemLink or itemId
+  if ref then
+    local bindType = nil
+    if C_Item and C_Item.GetItemInfo then
+      local ok, _, _, _, _, _, _, _, _, _, _, _, _, _, bt = pcall(C_Item.GetItemInfo, ref)
+      if ok then bindType = bt end
+    elseif GetItemInfo then
+      local ok, _, _, _, _, _, _, _, _, _, _, _, _, _, bt = pcall(GetItemInfo, ref)
+      if ok then bindType = bt end
+    end
+    if bindType == 1 or bindType == 4 then return true end
+  end
+  return false
+end
+
+function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink, tooltipData)
   if self.suppressItemTooltipOnce and (not GameTooltip or tooltip == GameTooltip) then
     self.suppressItemTooltipOnce = false
     return
@@ -1245,22 +1294,25 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
     return
   end
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
+  local isBound = isTooltipItemBound(tooltip, tooltipData, itemId, itemLink)
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
   local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId)
   local price, record, priceProvider, matchKind
   local aucActive = SPP.Price and SPP.Price.IsAuctionatorPricesEnabled and SPP.Price:IsAuctionatorPricesEnabled()
     and SPP.Price.HasAuctionator and SPP.Price:HasAuctionator()
   local isSuffixed = SPP.Price and SPP.Price.HasRandomSuffix and SPP.Price:HasRandomSuffix(itemLink) or false
-  if aucActive and SPP.Price.GetAuctionatorDirectPrice then
-    price, priceProvider, matchKind = SPP.Price:GetAuctionatorDirectPrice(itemId, itemLink)
-  end
-  if not price then
-    price, record, priceProvider = self:GetStoredPrice(itemId)
-    if price and isSuffixed then matchKind = "base" end
-  end
-  if not price and SPP.Price and SPP.Price.GetAuctionPrice then
-    price, priceProvider = SPP.Price:GetAuctionPrice(itemId)
-    if price and isSuffixed then matchKind = "base" end
+  if not isBound then
+    if aucActive and SPP.Price.GetAuctionatorDirectPrice then
+      price, priceProvider, matchKind = SPP.Price:GetAuctionatorDirectPrice(itemId, itemLink)
+    end
+    if not price then
+      price, record, priceProvider = self:GetStoredPrice(itemId)
+      if price and isSuffixed then matchKind = "base" end
+    end
+    if not price and SPP.Price and SPP.Price.GetAuctionPrice then
+      price, priceProvider = SPP.Price:GetAuctionPrice(itemId)
+      if price and isSuffixed then matchKind = "base" end
+    end
   end
   local recipe = SPP.Data and SPP.Data.GetRecipeByItem and SPP.Data:GetRecipeByItem(itemId) or nil
   local crafted = (not recipe) and self:GetCraftedItemPricing(itemId) or nil
@@ -1296,7 +1348,7 @@ function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink)
       leftLabel = age ~= "" and T("Auction (%s)", age) or T("Auction")
     end
     tooltip:AddDoubleLine(leftLabel, formatTooltipCoins(price), 1, 0.82, 0, 1, 1, 1)
-  elseif recipe then
+  elseif recipe and not isBound then
     tooltip:AddDoubleLine(T("Auction"), T("No AH price"), 1, 0.82, 0, 0.6, 0.6, 0.6)
   end
 
@@ -1377,7 +1429,7 @@ function SPP.VanillaScanner:InstallTooltipHooks()
       if not itemId and itemLink then
         itemId = tonumber(itemLink:match("item:(%d+)"))
       end
-      if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink) end
+      if itemId then SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink, data) end
     end)
     if Enum.TooltipDataType.Spell then
       pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Spell, function(tooltip, data)

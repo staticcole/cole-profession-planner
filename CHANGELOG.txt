@@ -1,6 +1,11 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.70-tbc
+----------
+
+- Fixed tooltips displaying Auction House prices (and Craft Profit) on Soulbound, Bind-on-Pickup, Quest, and Account-Bound items. Vendor Sell, Disenchant value, and Craft Cost remain shown.
+
 0.9.69-tbc
 ----------
 
