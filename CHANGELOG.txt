@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.71-tbc
+----------
+
+- Added a complete Fishing (Angler) module in the new Fishing tab and compact draggable Floating Fishing Bar (/cole fish, /cole fishbar, /cole fishswap, /cole fishsound).
+- Includes double right-click easy cast (out of combat), one-click Fishing Pole + Hat/Boots gear swap with automatic combat gear restore, automatic Best Lure button with active buff timer, and Splash Sound Boost that restores your exact original audio volumes afterwards.
+- Automatically logs session and lifetime catches by zone with live Auctionator / Cole AH valuation, Gold/Hour calculation, and Cooking recipe links on hover.
+- Includes a searchable Fishing Zones & Fish database (Classic 1-300 and Outland 300-375 on TBC) with no-getaway skill thresholds, day/night/season notes, live top-fish AH prices, skill milestones, and one-click Map / TomTom waypoints.
+
 0.9.70-tbc
 ----------
 
