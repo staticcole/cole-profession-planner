@@ -1,6 +1,12 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.72-tbc
+----------
+
+- Added Spacebar one-key Fishing cast & reel: press Space while a fishing pole is equipped to cast Fishing, and press Space again on a splash to reel in the bobber (automatically restores normal Jump when unequipping your pole, mounting, or entering combat, and restores your original Soft Target setting on logout/disable).
+- Added a Space toggle button on the Floating Fishing Bar, a "Spacebar cast & reel" checkbox in the Fishing tab, and /cole fishkey <space|key|off> for custom keybinds.
+
 0.9.71-tbc
 ----------
 
