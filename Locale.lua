@@ -783,7 +783,14 @@ local RU = {
   ["Fishing Bar shown."] = "Панель рыбалки показана.",
   ["Fishing Bar hidden."] = "Панель рыбалки скрыта.",
   ["  /cole fish  - open the Fishing (Angler) hub"] = "  /cole fish  - открыть модуль рыбалки",
-  ["  /cole fishbar | fishswap | fishsound  - toggle Fishing Bar, swap pole/gear, or boost splash SFX"] = "  /cole fishbar | fishswap | fishsound  - панель рыбалки, смена удочки/снастей, звук всплеска"
+  ["  /cole fishbar | fishswap | fishsound | fishkey <space|key|off>  - Fishing bar, gear, sound, or cast key"] = "  /cole fishbar | fishswap | fishsound | fishkey <space|клавиша|off>  - панель, снасти, звук, клавиша заброса",
+  ["Space"] = "Пробел",
+  ["Spacebar cast & reel"] = "Заброс и подсечка на Пробел",
+  ["Press Space (or custom key via /cole fishkey) while a fishing pole is equipped to cast Fishing and reel in on splash. Restores normal Jump automatically when unequipping pole, mounting, or entering combat."] = "Нажмите Пробел (или свою клавишу через /cole fishkey) с надетой удочкой для заброса и подсечки на всплеске. Обычный прыжок автоматически возвращается при снятии удочки, посадке на маунта или входе в бой.",
+  ["One-Key Fishing (%s)"] = "Рыбалка одной клавишей (%s)",
+  ["Press %s while a fishing pole is equipped to cast Fishing, and press again on splash to reel in. Automatically restores normal Jump when unequipping pole, mounting, or entering combat."] = "Нажмите %s с надетой удочкой для заброса и ещё раз при всплеске для подсечки. Прыжок автоматически возвращается при снятии удочки, на маунте и в бою.",
+  ["One-key fishing (%s) enabled while a fishing pole is equipped."] = "Рыбалка одной клавишей (%s) включена, пока надета удочка.",
+  ["One-key fishing disabled (normal Jump restored)."] = "Рыбалка одной клавишей выключена (обычный прыжок возвращён)."
 }
 
 local function detectClientLanguage()

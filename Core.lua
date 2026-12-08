@@ -334,11 +334,26 @@ local function slashCommand(message)
       local _, msg = SPP.Fishing:ToggleSoundBoost()
       if msg then print("|cff75c94fCole:|r " .. msg) end
     end
+  elseif command == "fishkey" then
+    if SPP.Fishing then
+      local arg = rest:lower()
+      local _, msg
+      if arg == "" then
+        _, msg = SPP.Fishing:ToggleSpaceCast()
+      elseif arg == "off" or arg == "disable" or arg == "0" then
+        _, msg = SPP.Fishing:SetSpaceCast(false)
+      elseif arg == "on" or arg == "space" then
+        _, msg = SPP.Fishing:SetSpaceCast(true, "SPACE")
+      else
+        _, msg = SPP.Fishing:SetSpaceCast(true, rest:upper())
+      end
+      if msg then print("|cff75c94fCole:|r " .. msg) end
+    end
   elseif command == "help" or command == "?" then
     print("|cff75c94f" .. T("Cole Profession Planner commands:") .. "|r")
     print(T("  /cole  - open or close the planner"))
     print(T("  /cole fish  - open the Fishing (Angler) hub"))
-    print(T("  /cole fishbar | fishswap | fishsound  - toggle Fishing Bar, swap pole/gear, or boost splash SFX"))
+    print(T("  /cole fishbar | fishswap | fishsound | fishkey <space|key|off>  - Fishing bar, gear, sound, or cast key"))
     print(T("  /cole lang <auto|en|ru>  - switch interface language"))
     print(T("  /cole guide  - toggle docked profession mini-guide"))
     print(T("  /cole who <recipe>  - show which recorded characters can craft a recipe"))

@@ -176,6 +176,8 @@ function SPP.Fishing:EnsureDB()
     ColeProfessionPlannerDB.fishing = db
   end
   if db.doubleClickCast == nil then db.doubleClickCast = true end
+  if db.spaceCast == nil then db.spaceCast = true end
+  if type(db.castKey) ~= "string" or db.castKey == "" then db.castKey = "SPACE" end
   if db.autoShowBar == nil then db.autoShowBar = true end
   if db.autoBoostSound == nil then db.autoBoostSound = false end
   if db.barShown == nil then db.barShown = false end
@@ -460,6 +462,7 @@ function SPP.Fishing:SwapGear()
     if db.autoBoostSound and self.soundBoosted then
       self:SetSoundBoost(false)
     end
+    self:RefreshKeyBinding()
     self:UpdateBar()
     if SPP.UI and SPP.UI.mode == "fishing" and SPP.UI.Refresh then SPP.UI:Refresh() end
     if restored > 0 then
@@ -490,6 +493,7 @@ function SPP.Fishing:SwapGear()
     db.gearSwapped = true
     if db.autoShowBar then self:SetBarShown(true) end
     if db.autoBoostSound then self:SetSoundBoost(true) end
+    self:RefreshKeyBinding()
     self:UpdateBar()
     if SPP.UI and SPP.UI.mode == "fishing" and SPP.UI.Refresh then SPP.UI:Refresh() end
     local poleName = SPP.Data and SPP.Data:GetItemName(bestPole.pole.itemId) or bestPole.pole.name
@@ -730,9 +734,17 @@ function SPP.Fishing:HandleEvent(event, arg1, arg2, arg3)
     end
     if isFishingSpell(spellId, spellName) then
       self.lastFishingChannelAt = currentTime()
+      self.isChannelingFishing = true
       local session = self:GetSession()
       if not session.startedAt then session.startedAt = self.lastFishingChannelAt end
       session.casts = (session.casts or 0) + 1
+      self:RefreshKeyBinding()
+    end
+  elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+    if arg1 ~= "player" then return end
+    if self.isChannelingFishing then
+      self.isChannelingFishing = false
+      self:RefreshKeyBinding()
     end
   elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
     if self.lootRecordedForWindow then return end
@@ -766,20 +778,123 @@ function SPP.Fishing:HandleEvent(event, arg1, arg2, arg3)
       if db.autoBoostSound and self.soundBoosted then self:SetSoundBoost(false) end
       if db.autoShowBar and not db.barShown and self.bar then self.bar:Hide() end
     end
+    self:RefreshKeyBinding()
     self:UpdateBar()
     if SPP.UI and SPP.UI.mode == "fishing" and SPP.UI.Refresh then SPP.UI:Refresh() end
+  elseif event == "PLAYER_MOUNT_DISPLAY_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+    self:RefreshKeyBinding()
   elseif event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED" then
     if self.bar and self.bar.IsShown and self.bar:IsShown() then
       self:UpdateBar()
     end
     if SPP.UI and SPP.UI.mode == "fishing" and SPP.UI.Refresh then SPP.UI:Refresh() end
   elseif event == "PLAYER_REGEN_DISABLED" then
+    self.isChannelingFishing = false
     self:ClearDoubleClickBinding()
+    self:ClearKeyBinding()
+  elseif event == "PLAYER_REGEN_ENABLED" then
+    self:RefreshKeyBinding()
   elseif event == "PLAYER_LOGOUT" then
+    self:RestoreSoftTargetCVar()
     if self.soundBoosted then
       self:SetSoundBoost(false)
     end
   end
+end
+
+-- One-key Fishing binding (default: SPACE) — casts Fishing when idle, reels bobber via INTERACTTARGET while channeling
+function SPP.Fishing:EnsureSoftTargetCVar(enable)
+  local db = self:EnsureDB()
+  local getCvar = (C_CVar and C_CVar.GetCVar) or GetCVar
+  local setCvar = (C_CVar and C_CVar.SetCVar) or SetCVar
+  if not getCvar or not setCvar then return end
+  if enable then
+    if not self.softTargetActive then
+      local okCur, cur = pcall(getCvar, "SoftTargetInteract")
+      if okCur and cur ~= nil then
+        db.savedSoftTarget = tostring(cur)
+        if tostring(cur) ~= "3" then
+          pcall(setCvar, "SoftTargetInteract", "3")
+        end
+        self.softTargetActive = true
+      end
+    end
+  else
+    self:RestoreSoftTargetCVar()
+  end
+end
+
+function SPP.Fishing:RestoreSoftTargetCVar()
+  local db = self:EnsureDB()
+  local setCvar = (C_CVar and C_CVar.SetCVar) or SetCVar
+  if (self.softTargetActive or db.savedSoftTarget ~= nil) and setCvar and db.savedSoftTarget ~= nil then
+    pcall(setCvar, "SoftTargetInteract", tostring(db.savedSoftTarget))
+  end
+  db.savedSoftTarget = nil
+  self.softTargetActive = false
+end
+
+function SPP.Fishing:ClearKeyBinding()
+  if self.keyOwner and ClearOverrideBindings and not (InCombatLockdown and InCombatLockdown()) then
+    pcall(ClearOverrideBindings, self.keyOwner)
+  end
+  self.keyBindingMode = nil
+end
+
+function SPP.Fishing:RefreshKeyBinding()
+  if InCombatLockdown and InCombatLockdown() then return false end
+  local db = self:EnsureDB()
+  if not self.keyOwner and CreateFrame then
+    self.keyOwner = CreateFrame("Frame", "ColeFishingKeyOwner", UIParent)
+  end
+  if not self.castButton then
+    self:InstallDoubleClickCast()
+  end
+  local canArm = db.spaceCast == true
+    and type(db.castKey) == "string" and db.castKey ~= ""
+    and self:GetEquippedPole() ~= nil
+    and not (IsMounted and IsMounted())
+
+  if not canArm then
+    self:ClearKeyBinding()
+    self:EnsureSoftTargetCVar(false)
+    return false
+  end
+
+  if self.keyOwner and ClearOverrideBindings then
+    pcall(ClearOverrideBindings, self.keyOwner)
+  end
+  local key = db.castKey
+  if self.isChannelingFishing and SetOverrideBinding then
+    self:EnsureSoftTargetCVar(true)
+    pcall(SetOverrideBinding, self.keyOwner, true, key, "INTERACTTARGET")
+    self.keyBindingMode = "reel"
+  elseif self.castButton and SetOverrideBindingClick then
+    self:EnsureSoftTargetCVar(true)
+    pcall(SetOverrideBindingClick, self.keyOwner, true, key, "ColeFishingCastBtn")
+    self.keyBindingMode = "cast"
+  end
+  return self.keyBindingMode ~= nil
+end
+
+function SPP.Fishing:SetSpaceCast(enabled, customKey)
+  local db = self:EnsureDB()
+  if type(customKey) == "string" and customKey ~= "" then
+    db.castKey = customKey:upper()
+  end
+  db.spaceCast = enabled == true
+  self:RefreshKeyBinding()
+  self:UpdateBar()
+  if SPP.UI and SPP.UI.mode == "fishing" and SPP.UI.Refresh then SPP.UI:Refresh() end
+  if db.spaceCast then
+    return true, T("One-key fishing (%s) enabled while a fishing pole is equipped.", db.castKey)
+  end
+  return false, T("One-key fishing disabled (normal Jump restored).")
+end
+
+function SPP.Fishing:ToggleSpaceCast()
+  local db = self:EnsureDB()
+  return self:SetSpaceCast(not db.spaceCast)
 end
 
 -- Secure Double Right-Click Easy Cast (strictly out-of-combat, clears binding immediately)
@@ -833,7 +948,7 @@ function SPP.Fishing:CreateBar()
   local bar = CreateFrame("Frame", "ColeProfessionPlannerFishingBar", UIParent,
     BackdropTemplateMixin and "BackdropTemplate" or nil)
   self.bar = bar
-  bar:SetSize(330, 68)
+  bar:SetSize(392, 68)
   local db = self:EnsureDB()
   if db.barPos and db.barPos.point then
     bar:SetPoint(db.barPos.point, UIParent, db.barPos.point, db.barPos.x or 0, db.barPos.y or -180)
@@ -904,10 +1019,29 @@ function SPP.Fishing:CreateBar()
   end)
   bar.gearBtn = gearBtn
 
-  -- 4) Sound Boost Toggle
+  -- 4) Spacebar One-Key Cast Toggle
+  local spaceBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+  spaceBtn:SetSize(58, 24)
+  spaceBtn:SetPoint("LEFT", gearBtn, "RIGHT", 4, 0)
+  spaceBtn:SetText(T("Space"))
+  spaceBtn:SetScript("OnClick", function()
+    local _, msg = SPP.Fishing:ToggleSpaceCast()
+    if msg then print("|cff75c94fCole:|r " .. msg) end
+  end)
+  spaceBtn:SetScript("OnEnter", function(ctrl)
+    GameTooltip:SetOwner(ctrl, "ANCHOR_TOP")
+    local d = SPP.Fishing:EnsureDB()
+    GameTooltip:SetText(T("One-Key Fishing (%s)", d.castKey or "SPACE"), 1, 1, 1)
+    GameTooltip:AddLine(T("Press %s while a fishing pole is equipped to cast Fishing, and press again on splash to reel in. Automatically restores normal Jump when unequipping pole, mounting, or entering combat.", d.castKey or "SPACE"), 1, 0.82, 0, true)
+    GameTooltip:Show()
+  end)
+  spaceBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  bar.spaceBtn = spaceBtn
+
+  -- 5) Sound Boost Toggle
   local soundBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
   soundBtn:SetSize(58, 24)
-  soundBtn:SetPoint("LEFT", gearBtn, "RIGHT", 4, 0)
+  soundBtn:SetPoint("LEFT", spaceBtn, "RIGHT", 4, 0)
   soundBtn:SetText(T("Sound"))
   soundBtn:SetScript("OnClick", function()
     local _, msg = SPP.Fishing:ToggleSoundBoost()
@@ -915,7 +1049,7 @@ function SPP.Fishing:CreateBar()
   end)
   bar.soundBtn = soundBtn
 
-  -- 5) Open Fishing Tab Button
+  -- 6) Open Fishing Tab Button
   local hubBtn = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
   hubBtn:SetSize(38, 24)
   hubBtn:SetPoint("LEFT", soundBtn, "RIGHT", 4, 0)
@@ -971,6 +1105,11 @@ function SPP.Fishing:UpdateBar()
   if bar.gearBtn then
     bar.gearBtn:SetText(pole and T("Combat") or T("Pole"))
   end
+  if bar.spaceBtn then
+    local db = self:EnsureDB()
+    local keyLabel = db.castKey == "SPACE" and T("Space") or (db.castKey or T("Space"))
+    bar.spaceBtn:SetText(db.spaceCast and ("|cff40e659" .. keyLabel .. "|r") or keyLabel)
+  end
   if bar.soundBtn then
     bar.soundBtn:SetText(self.soundBoosted and ("|cff40e659" .. T("SFX+") .. "|r") or T("Sound"))
   end
@@ -1017,13 +1156,17 @@ function SPP.Fishing:Initialize()
     self.eventFrame = frame
     local events = {
       "UNIT_SPELLCAST_CHANNEL_START",
+      "UNIT_SPELLCAST_CHANNEL_STOP",
       "LOOT_READY",
       "LOOT_OPENED",
       "LOOT_CLOSED",
       "PLAYER_EQUIPMENT_CHANGED",
+      "PLAYER_MOUNT_DISPLAY_CHANGED",
+      "PLAYER_ENTERING_WORLD",
       "BAG_UPDATE_DELAYED",
       "SKILL_LINES_CHANGED",
       "PLAYER_REGEN_DISABLED",
+      "PLAYER_REGEN_ENABLED",
       "PLAYER_LOGOUT"
     }
     for _, ev in ipairs(events) do
@@ -1036,6 +1179,7 @@ function SPP.Fishing:Initialize()
     end
   end
   local db = self:EnsureDB()
+  self:RefreshKeyBinding()
   if db.barShown or (db.autoShowBar and self:GetEquippedPole()) then
     self:SetBarShown(true)
   end
@@ -1157,24 +1301,29 @@ function SPP.Fishing:CreateTabPanel(parent, ui)
     return cb, lbl
   end
 
+  self.spaceCastCb, self.spaceCastLabel = makeCheck(
+    -254, db.spaceCast, "Spacebar cast & reel",
+    "Press Space (or custom key via /cole fishkey) while a fishing pole is equipped to cast Fishing and reel in on splash. Restores normal Jump automatically when unequipping pole, mounting, or entering combat.",
+    function(v) SPP.Fishing:SetSpaceCast(v) end
+  )
   self.doubleClickCb, self.doubleClickLabel = makeCheck(
-    -258, db.doubleClickCast, "Double right-click cast",
+    -276, db.doubleClickCast, "Double right-click cast",
     "Double right-click anywhere in the world while a fishing pole is equipped to cast Fishing (out of combat).",
     function(v) SPP.Fishing:EnsureDB().doubleClickCast = v end
   )
   self.autoBarCb, self.autoBarLabel = makeCheck(
-    -280, db.autoShowBar, "Auto-show bar with pole",
+    -298, db.autoShowBar, "Auto-show bar with pole",
     "Automatically shows the compact Fishing Bar whenever you equip a fishing pole.",
     function(v) SPP.Fishing:EnsureDB().autoShowBar = v end
   )
   self.autoSoundCb, self.autoSoundLabel = makeCheck(
-    -302, db.autoBoostSound, "Auto-boost sound with pole",
+    -320, db.autoBoostSound, "Auto-boost sound with pole",
     "Automatically boosts splash SFX and lowers music/ambience while a fishing pole is equipped, restoring exact volumes afterwards.",
     function(v) SPP.Fishing:EnsureDB().autoBoostSound = v end
   )
 
   self.cookingBridgeBtn = button(leftCard, T("Open Cooking Planner"), 220, 24)
-  self.cookingBridgeBtn:SetPoint("TOPLEFT", 12, -336)
+  self.cookingBridgeBtn:SetPoint("TOPLEFT", 12, -354)
   self.cookingBridgeBtn:SetScript("OnClick", function()
     if SPP.UI and SPP.UI.CalculateRouteForProfession then
       local profs = SPP.Client and SPP.Client.GetProfessions and SPP.Client:GetProfessions() or {}
@@ -1184,7 +1333,7 @@ function SPP.Fishing:CreateTabPanel(parent, ui)
   end)
 
   self.actionStatus = label(leftCard, "", "GameFontDisableSmall")
-  self.actionStatus:SetPoint("TOPLEFT", 12, -368)
+  self.actionStatus:SetPoint("TOPLEFT", 12, -386)
   self.actionStatus:SetWidth(220)
   self.actionStatus:SetJustifyH("LEFT")
 
@@ -1390,6 +1539,7 @@ function SPP.Fishing:ApplyLocale()
   if self.rightCard and self.rightCard.headerTitle then self.rightCard.headerTitle:SetText(T("Gear, Lures & Milestones")) end
   if self.centerCard and self.centerCard.headerTitle then self.centerCard.headerTitle:SetText(T("Angler Hub")) end
   if self.skillTitle then self.skillTitle:SetText(T("Fishing Skill")) end
+  if self.spaceCastLabel then self.spaceCastLabel:SetText(T("Spacebar cast & reel")) end
   if self.doubleClickLabel then self.doubleClickLabel:SetText(T("Double right-click cast")) end
   if self.autoBarLabel then self.autoBarLabel:SetText(T("Auto-show bar with pole")) end
   if self.autoSoundLabel then self.autoSoundLabel:SetText(T("Auto-boost sound with pole")) end
@@ -1453,6 +1603,9 @@ function SPP.Fishing:RefreshTabPanel()
   end
   if self.soundBoostBtn then
     self.soundBoostBtn:SetText(self.soundBoosted and T("Splash Sound: ON") or T("Boost Splash Sound"))
+  end
+  if self.spaceCastCb then
+    self.spaceCastCb:SetChecked(self:EnsureDB().spaceCast == true)
   end
 
   local scope = self.subMode == "lifetime" and "lifetime" or "session"
