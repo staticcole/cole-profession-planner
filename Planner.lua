@@ -630,6 +630,10 @@ local function getRecipeAccess(recipe, options, acquiredRecipes)
     if reqSpec and not isSpellKnownByPlayer(reqSpec, options) then
       return storeAndReturn(false, nil, nil, "specialization")
     end
+    -- Recipes learned automatically do not require a trainer visit.
+    if not SPP.Data:HasRecipeSourceType(recipe, 1, maxExpansion, maxPhase) then
+      return storeAndReturn(true)
+    end
     return storeAndReturn(true, nil, nil, "trainer")
   end
   if recipeItem and options.inventory and (options.inventory[recipeItem] or 0) >= 1 then
@@ -752,6 +756,18 @@ local function isUsedAsReagent(itemId)
     SPP.Planner._reagentItemSet = cache
   end
   return cache[itemId] == true
+end
+
+local function recordAcquisition(recipe, kind, options)
+  if not kind then return end
+  local spell = recipe[SPP.R.SPELL]
+  if options.acquiredRecipes[spell] then return end
+  options.acquiredRecipes[spell] = true
+  if kind ~= "trainer" and isUsedAsReagent(recipe[SPP.R.OUTPUT]) then
+    -- Alternative routes share price/template buckets. A count alone
+    -- collides when each route learns a different intermediate recipe.
+    options._acquiredVersion = options._acquiredVersion .. "." .. spell
+  end
 end
 
 local function updateBaselineWithRecipe(baseline, recipe, startSkill, targetSkill, options)
@@ -1096,10 +1112,13 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     options._accessCache = options._accessCache or {}
     options._tmplCache = options._tmplCache or {}
   end
+  local acquiredRecipes = {}
+  options.acquiredRecipes = acquiredRecipes
+  options._acquiredVersion = 0
+  options._activeCtxKey, options._activeTmplBucket = nil, nil
   local refreshShopping = options._refreshShopping or self:BuildRefreshShopping(profession, startSkill, targetSkill, options)
   options.activeProfession = profession
   options.activeSkill = startSkill
-  options._acquiredVersion = 0
   local steps, grossTotal, vendorRecoveryTotal, shopping = {}, 0, 0, {}
   local acquisitionByItem = {}
   local skippedMissingItems = {}
@@ -1107,8 +1126,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
   local craftedProduced = {}
   local inventoryStock = SPP.Inventory:Copy(options.inventory)
   local previousRecipe, previousUsedInventory, inventoryApplied = nil, false, false
-  local acquiredRecipes, opportunityMap, seasonalMap, usedRecipes = {}, {}, {}, {}
-  options.acquiredRecipes = acquiredRecipes
+  local opportunityMap, seasonalMap, usedRecipes = {}, {}, {}
   local maxExp, maxPhase = options.maxExpansion or 2, options.maxPhase or 9
   local eligibleRecipes = options._baseEligibleRecipes
   if not eligibleRecipes then
@@ -1228,16 +1246,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         stepMaterials[acquisitionItem] = (stepMaterials[acquisitionItem] or 0) + 1
         acquisitionByItem[acquisitionItem] = { kind = acquisitionKind, cost = acquisitionCost or 0 }
       end
-      if acquisitionKind then
-        local mSpell = mandatoryRecipe[SPP.R.SPELL]
-        if not acquiredRecipes[mSpell] then
-          acquiredRecipes[mSpell] = true
-          local mOut = mandatoryRecipe[SPP.R.OUTPUT]
-          if acquisitionKind ~= "trainer" and isUsedAsReagent(mOut) then
-            options._acquiredVersion = (options._acquiredVersion or 0) + 1
-          end
-        end
-      end
+      recordAcquisition(mandatoryRecipe, acquisitionKind, options)
       local craftSeconds, craftTimeEstimated = getRecipeCraftTime(mandatoryRecipe)
       local skillupChance = SPP.Data:GetSkillupChance(mandatoryRecipe, skill)
       local skillGain = skillupChance >= 0.999 and 1 or 0
@@ -1250,7 +1259,6 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         fromSkill = skill,
         toSkill = stepEnd,
         expectedCrafts = 1,
-        unitCost = reagentCost,
         cost = stepDisplayCost,
         grossCost = stepGross,
         vendorRecovery = stepVendorDelta,
@@ -1313,7 +1321,6 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
               recipe = recipe, expectedCost = stepDisplayCost, grossCost = totalGrossCost,
               vendorDelta = stepVendorDelta, reagentCost = block.reagentCost,
               expectedCrafts = block.expectedCrafts, covered = block.covered,
-              craftCost = block.reagentCost / block.expectedCrafts,
               craftedStock = block.craftedStock, inventoryStock = block.inventoryStock,
               shopping = block.shopping, directMaterials = block.directMaterials, prepOps = block.prepOps,
               usedInventory = block.usedInventory, fromTemplate = block.fromTemplate,
@@ -1495,7 +1502,6 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         best.expectedCost = subtractVendorSell and math.max(0, best.grossCost - best.vendorDelta) or best.grossCost
         best.expectedCrafts = matBlock.expectedCrafts
         best.covered = matBlock.covered
-        best.craftCost = matBlock.reagentCost / matBlock.expectedCrafts
       end
     end
 
@@ -1514,14 +1520,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       acquisitionByItem[best.acquisitionItem] = { kind = best.acquisitionKind, cost = best.acquisitionCost or 0 }
     end
     if best.acquisitionKind then
-      local bSpell = best.recipe[SPP.R.SPELL]
-      if not acquiredRecipes[bSpell] then
-        acquiredRecipes[bSpell] = true
-        local bOut = best.recipe[SPP.R.OUTPUT]
-        if best.acquisitionKind ~= "trainer" and isUsedAsReagent(bOut) then
-          options._acquiredVersion = (options._acquiredVersion or 0) + 1
-        end
-      end
+      recordAcquisition(best.recipe, best.acquisitionKind, options)
       if (best.acquisitionCost or 0) > 0 then
         updateBaselineWithRecipe(baseline, best.recipe, skill, targetSkill, options)
       end
@@ -1558,7 +1557,6 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
         fromSkill = skill,
         toSkill = blockEnd,
         expectedCrafts = best.expectedCrafts,
-        unitCost = best.craftCost,
         cost = best.expectedCost,
         grossCost = best.grossCost,
         vendorRecovery = best.vendorDelta,
@@ -1619,9 +1617,10 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
     selection = selectionText,
     _remainingInventory = inventoryStock
   }
-  -- Mathematical guarantees for Economy mode:
-  -- 1) Compare against intermediate-craft lookahead (craft useful bolts/powders/hides first) & Fast mode; keep cheapest.
-  -- 2) Prune any purchased recipe scroll whose full-route cost did not pay for itself.
+  -- Compare complete shopping lists. Fractional prep batches can make a
+  -- candidate look cheaper until the last batch is rounded up. Finalize
+  -- each candidate once, using its own acquired recipes and remaining stock.
+  plan = expandPrepSteps(plan, options)
   if routeMode == "economy" and not options._skipCrossCheck then
     local function cloneOpts(extra)
       local copy = {}
@@ -1631,8 +1630,6 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
       copy._baseEligibleRecipes = eligibleRecipes
       copy._recipesAtSkill = recipesAtSkill
       copy._ctxKey = nil
-      copy._activeCtxKey = nil
-      copy._activeTmplBucket = nil
       if extra then for k, v in pairs(extra) do copy[k] = v end end
       return copy
     end
@@ -1692,10 +1689,7 @@ function SPP.Planner:Build(profession, startSkill, targetSkill, options)
 
     bestPlan.routeMode = "economy"
     bestPlan.selection = selectionText
-    return expandPrepSteps(bestPlan, options)
-  end
-  if not options._skipCrossCheck then
-    return expandPrepSteps(plan, options)
+    return bestPlan
   end
   return plan
 end
@@ -1713,7 +1707,6 @@ expandPrepSteps = function(plan, options)
   -- appears ONCE with its total craft count (instead of repeating before every consumer step).
   local globalOrdered = {}
   local globalBySpell = {}
-  local stepMeta = {}
 
   for stepIdx, step in ipairs(plan.steps) do
     local rawOps = step._prepOps
@@ -1789,7 +1782,11 @@ expandPrepSteps = function(plan, options)
           and math.max(0, step.grossCost - (step.vendorRecovery or 0))
           or step.grossCost
       end
-      stepMeta[stepIdx] = true
+    end
+    -- A merged step may mix free inventory and paid crafts. Prep and
+    -- one-time scroll costs are separate from its per-craft reagent cost.
+    if (step.expectedCrafts or 0) > 0 and not step.rankUnlock and not step.gathering then
+      step.unitCost = math.max(0, step.grossCost - (step.acquisitionCost or 0)) / step.expectedCrafts
     end
   end
 

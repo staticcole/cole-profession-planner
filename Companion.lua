@@ -321,22 +321,22 @@ function SPP.Companion:CreateFrame(parent)
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 20,
     insets = { left = 6, right = 6, top = 6, bottom = 6 }
   })
-  frame:SetBackdropColor(0.04, 0.046, 0.056, 1)
+  frame:SetBackdropColor(0.11, 0.068, 0.041, 1)
   frame:SetBackdropBorderColor(0.48, 0.41, 0.25, 1)
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetPoint("TOPLEFT", 7, -7)
   bg:SetPoint("BOTTOMRIGHT", -7, 7)
   bg:SetTexture("Interface\\Buttons\\WHITE8X8")
-  bg:SetVertexColor(0.042, 0.048, 0.058, 0.98)
+  bg:SetVertexColor(0.124, 0.08, 0.055, 0.98)
   local headerBg = frame:CreateTexture(nil, "ARTWORK")
   headerBg:SetPoint("TOPLEFT", 8, -8)
   headerBg:SetPoint("TOPRIGHT", -8, -8)
   headerBg:SetHeight(28)
   headerBg:SetTexture("Interface\\Buttons\\WHITE8X8")
   if headerBg.SetGradient and CreateColor then
-    pcall(headerBg.SetGradient, headerBg, "VERTICAL", CreateColor(0.085, 0.095, 0.115, 0.98), CreateColor(0.14, 0.15, 0.18, 0.98))
+    pcall(headerBg.SetGradient, headerBg, "VERTICAL", CreateColor(0.18, 0.085, 0.049, 0.98), CreateColor(0.32, 0.18, 0.098, 0.98))
   else
-    headerBg:SetVertexColor(0.11, 0.12, 0.145, 0.98)
+    headerBg:SetVertexColor(0.26, 0.14, 0.07, 0.98)
   end
   local headerLine = frame:CreateTexture(nil, "OVERLAY")
   headerLine:SetPoint("TOPLEFT", 8, -36)
@@ -369,7 +369,7 @@ function SPP.Companion:CreateFrame(parent)
   frame.progressTrack:SetPoint("TOPRIGHT", -14, -57)
   frame.progressTrack:SetHeight(4)
   frame.progressTrack:SetTexture("Interface\\Buttons\\WHITE8X8")
-  frame.progressTrack:SetVertexColor(0.14, 0.16, 0.20, 0.95)
+  frame.progressTrack:SetVertexColor(0.265, 0.17, 0.1, 0.95)
   frame.progressFill = frame:CreateTexture(nil, "ARTWORK")
   frame.progressFill:SetPoint("TOPLEFT", 14, -57)
   frame.progressFill:SetHeight(4)
@@ -423,8 +423,7 @@ function SPP.Companion:CreateFrame(parent)
     local client = SPP.Client and SPP.Client.GetInfo and SPP.Client:GetInfo() or nil
     local exp = (SPP.UI and SPP.UI.expansion) or (client and client.expansion) or 2
     local phase = (SPP.UI and SPP.UI.phase) or (client and client.phase) or 6
-    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    GameTooltip:SetText(SPP.Data:GetRecipeName(recipe), 1, 1, 1)
+    SPP.UI:BeginPreview(owner, recipe, step and (step.recipeItem or step.acquisitionItem))
     if SPP.UI and SPP.UI.AppendPurchasableRecipeTooltip then
       SPP.UI:AppendPurchasableRecipeTooltip(GameTooltip, recipe, {
         acquisitionKind = step and step.acquisitionKind or nil,
@@ -448,7 +447,9 @@ function SPP.Companion:CreateFrame(parent)
   frame.recipeHover:SetHeight(58)
   if frame.recipeHover.EnableMouse then frame.recipeHover:EnableMouse(true) end
   frame.recipeHover:SetScript("OnEnter", showActiveStepTooltip)
-  frame.recipeHover:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  local function hidePreview(owner) SPP.UI:HidePreview(owner) end
+  frame.recipeHover:SetScript("OnLeave", hidePreview)
+  frame.recipeHover:SetScript("OnHide", hidePreview)
 
   frame.reagentRows = {}
   for index = 1, 4 do
@@ -459,7 +460,7 @@ function SPP.Companion:CreateFrame(parent)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints()
     row.bg:SetTexture("Interface\\Buttons\\WHITE8X8")
-    row.bg:SetVertexColor(index % 2 == 0 and 0.09 or 0.06, index % 2 == 0 and 0.10 or 0.068, index % 2 == 0 and 0.115 or 0.08, 0.72)
+    row.bg:SetVertexColor(index % 2 == 0 and 0.26 or 0.17, index % 2 == 0 and 0.17 or 0.11, index % 2 == 0 and 0.115 or 0.07, 0.72)
     row.name = label(row, "", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", 4, 0)
     row.name:SetPoint("RIGHT", -62, 0)
@@ -470,6 +471,15 @@ function SPP.Companion:CreateFrame(parent)
     row.count:SetWidth(58)
     row.count:SetJustifyH("RIGHT")
     constrainLine(row.count, 14, 1, false)
+    row:EnableMouse(true)
+    row:SetScript("OnEnter", function(control)
+      if not control.itemId then return end
+      SPP.UI:BeginPreview(control, nil, control.itemId)
+      GameTooltip:AddDoubleLine(T("In bags / needed"), control.count:GetText(), 0.7, 0.84, 1, 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", hidePreview)
+    row:SetScript("OnHide", hidePreview)
     row:Hide()
     table.insert(frame.reagentRows, row)
   end
@@ -515,7 +525,8 @@ function SPP.Companion:CreateFrame(parent)
       showActiveStepTooltip(btn)
     end
   end)
-  frame.selectButton:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  frame.selectButton:SetScript("OnLeave", hidePreview)
+  frame.selectButton:SetScript("OnHide", hidePreview)
 
   frame.plannerButton = button(frame, T("Recalc Route"), 118, 22)
   frame.plannerButton:SetPoint("BOTTOMRIGHT", -14, 14)
@@ -633,7 +644,7 @@ function SPP.Companion:Update()
     frame.icon:SetTexture("Interface\\Icons\\Trade_Mining")
     frame.recipeName:SetText(T("Mine ore veins"))
     frame.stepMeta:SetText(string.format("%d->%d", math.max(rank or 0, step.fromSkill or 0), step.toSkill or 0))
-    frame.actionNote:SetTextColor(0.55, 0.85, 1)
+    frame.actionNote:SetTextColor(1, 0.81, 0.49)
     frame.actionNote:SetText(T("Gather ore veins in the world (no smelting)"))
     for _, row in ipairs(frame.reagentRows) do row:Hide() end
     if nextStep and nextStep.recipe then
@@ -701,6 +712,7 @@ function SPP.Companion:Update()
   for index, row in ipairs(frame.reagentRows) do
     if index <= reagentCount then
       local itemId = reagents[(index - 1) * 2 + 1]
+      row.itemId = itemId
       local perCraft = reagents[(index - 1) * 2 + 2]
       local needed = perCraft * remainingCrafts
       local have = bagCounts[itemId] or 0
@@ -740,7 +752,9 @@ function SPP.Companion:Update()
     frame.selectMode = "select"
     frame.selectButton:SetText(T("Select recipe"))
     frame.selectButton:SetEnabled(true)
-  elseif step.acquisitionKind then
+  elseif step.acquisitionKind or SPP.Data:IsCommonRecipe(recipe, plan.maxExpansion or 2, plan.maxPhase or 9) then
+    -- If the spellbook has not synced, keep the source button available
+    -- even for recipes granted automatically with the profession.
     frame.selectMode = "sources"
     frame.selectButton:SetText(T("How to learn"))
     frame.selectButton:SetEnabled(true)

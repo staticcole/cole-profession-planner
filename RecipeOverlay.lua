@@ -301,10 +301,14 @@ local function showBarTooltip(region, breakdown, recipeName, routeCmp)
   GameTooltip:Show()
 end
 
-local function showCostTooltip(region, costSummary, recipeName, routeCmp)
+local function showCostTooltip(region, costSummary, recipeName, routeCmp, recipe)
   if not costSummary then return end
-  GameTooltip:SetOwner(region, "ANCHOR_TOP")
-  GameTooltip:SetText(T("%s — Craft Cost", recipeName or T("Recipe")), 1, 1, 1)
+  if recipe then
+    SPP.UI:BeginPreview(region, recipe, nil, "ANCHOR_TOP")
+  else
+    GameTooltip:SetOwner(region, "ANCHOR_TOP")
+    GameTooltip:SetText(T("%s — Craft Cost", recipeName or T("Recipe")), 1, 1, 1)
+  end
   local hasVendorLine = false
   for _, line in ipairs(costSummary.lines or {}) do
     local isVendor = line.provider and line.provider:find("Vendor", 1, true)
@@ -504,9 +508,10 @@ function SPP.RecipeOverlay:GetOrCreatePanel(parent)
   constrainLine(panel.profitText, 14)
 
   costFrame:SetScript("OnEnter", function(region)
-    showCostTooltip(region, panel.costSummary, panel.recipeName, panel.routeComparison)
+    showCostTooltip(region, panel.costSummary, panel.recipeName, panel.routeComparison, panel.recipe)
   end)
-  costFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  costFrame:SetScript("OnLeave", function(owner) SPP.UI:HidePreview(owner) end)
+  costFrame:SetScript("OnHide", function(owner) SPP.UI:HidePreview(owner) end)
   panel.costFrame = costFrame
 
   local searchBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")

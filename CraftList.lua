@@ -330,7 +330,7 @@ function SPP.CraftList:ShowCopyDialog(text)
       edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 20,
       insets = { left = 6, right = 6, top = 6, bottom = 6 }
     })
-    dialog:SetBackdropColor(0.025, 0.03, 0.025, 1)
+    dialog:SetBackdropColor(0.095, 0.055, 0.032, 1)
     dialog.title = dialog:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     dialog.title:SetText(T("Press Ctrl+C to copy for Trade / LFG chat"))
     dialog.title:SetPoint("TOPLEFT", 16, -16)
@@ -462,22 +462,22 @@ function SPP.CraftList:CreateManager()
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 24,
     insets = { left = 8, right = 8, top = 8, bottom = 8 }
   })
-  frame:SetBackdropColor(0.04, 0.046, 0.056, 1)
+  frame:SetBackdropColor(0.11, 0.068, 0.041, 1)
   frame:SetBackdropBorderColor(0.50, 0.44, 0.30, 1)
   local background = frame:CreateTexture(nil, "BACKGROUND")
   background:SetPoint("TOPLEFT", 9, -9)
   background:SetPoint("BOTTOMRIGHT", -9, 9)
   background:SetTexture("Interface\\Buttons\\WHITE8X8")
-  background:SetVertexColor(0.038, 0.044, 0.054, 0.98)
+  background:SetVertexColor(0.124, 0.08, 0.055, 0.98)
   local headerBanner = frame:CreateTexture(nil, "ARTWORK")
   headerBanner:SetPoint("TOPLEFT", 10, -10)
   headerBanner:SetPoint("TOPRIGHT", -10, -10)
   headerBanner:SetHeight(34)
   headerBanner:SetTexture("Interface\\Buttons\\WHITE8X8")
   if headerBanner.SetGradient and CreateColor then
-    pcall(headerBanner.SetGradient, headerBanner, "VERTICAL", CreateColor(0.075, 0.085, 0.105, 0.98), CreateColor(0.13, 0.145, 0.175, 0.98))
+    pcall(headerBanner.SetGradient, headerBanner, "VERTICAL", CreateColor(0.18, 0.085, 0.049, 0.98), CreateColor(0.38, 0.195, 0.096, 0.98))
   else
-    headerBanner:SetVertexColor(0.10, 0.11, 0.135, 0.98)
+    headerBanner:SetVertexColor(0.26, 0.14, 0.07, 0.98)
   end
   local headerLine = frame:CreateTexture(nil, "OVERLAY")
   headerLine:SetPoint("TOPLEFT", 10, -44)
@@ -516,9 +516,9 @@ function SPP.CraftList:CreateManager()
     row.background:SetAllPoints()
     row.background:SetTexture("Interface\\Buttons\\WHITE8X8")
     if index % 2 == 0 then
-      row.background:SetVertexColor(0.095, 0.105, 0.12, 0.72)
+      row.background:SetVertexColor(0.26, 0.17, 0.115, 0.72)
     else
-      row.background:SetVertexColor(0.06, 0.068, 0.08, 0.72)
+      row.background:SetVertexColor(0.17, 0.11, 0.07, 0.72)
     end
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(34, 34)
@@ -537,8 +537,13 @@ function SPP.CraftList:CreateManager()
     row:EnableMouse(true)
     row:SetScript("OnEnter", function(self)
       if not self.entry then return end
-      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:SetText(self.entry.name, 1, 1, 1)
+      local recipe = self.entry.spellId and SPP.Data:GetRecipeBySpellId(self.entry.spellId)
+      if recipe then
+        SPP.UI:BeginPreview(self, recipe)
+      else
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.entry.name, 1, 1, 1)
+      end
       if self.entry.legacy then
         GameTooltip:AddLine(self.entry.details or "", 0.8, 0.8, 0.8, true)
       else
@@ -552,7 +557,8 @@ function SPP.CraftList:CreateManager()
       end
       GameTooltip:Show()
     end)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row:SetScript("OnLeave", function(owner) SPP.UI:HidePreview(owner) end)
+    row:SetScript("OnHide", function(owner) SPP.UI:HidePreview(owner) end)
     row.minus = managerButton(row, "-", 26)
     row.minus:SetPoint("RIGHT", -174, 0)
     row.quantity = managerLabel(row, "")
@@ -792,7 +798,7 @@ function SPP.CraftList:AttachAuctionButton()
         tile = true, tileSize = 16, edgeSize = 12,
         insets = { left = 3, right = 3, top = 3, bottom = 3 }
       })
-      toolbar:SetBackdropColor(0.07, 0.08, 0.11, 0.95)
+      toolbar:SetBackdropColor(0.21, 0.12, 0.07, 0.95)
       toolbar:SetBackdropBorderColor(0.45, 0.39, 0.24, 0.95)
     end
     local icon = toolbar:CreateTexture(nil, "ARTWORK")

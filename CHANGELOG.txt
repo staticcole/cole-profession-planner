@@ -1,6 +1,14 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.73
+------
+
+- The planner now uses warm tavern colors and labeled badges for trainer visits, vendor purchases, auction purchases and scrolls in your bags.
+- Browse recipes in a wider table with aligned columns and a detail pane for ingredients and sources. Hover over a scroll to see the recipe and the crafted item's effects side by side.
+- Economy now compares the cost of whole batches of intermediate materials and keeps recipe unlocks separate between routes. This fixes cases where Economy cost more than Fast.
+- Step costs now account for materials from your bags across all crafts. Recalculate saved routes to use the updated estimates.
+
 0.9.72-tbc
 ----------
 

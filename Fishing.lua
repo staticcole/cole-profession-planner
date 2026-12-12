@@ -977,7 +977,7 @@ function SPP.Fishing:CreateBar()
       edgeSize = 14,
       insets = { left = 4, right = 4, top = 4, bottom = 4 }
     })
-    bar:SetBackdropColor(0.04, 0.048, 0.06, 0.96)
+    bar:SetBackdropColor(0.13, 0.08, 0.045, 0.96)
     bar:SetBackdropBorderColor(0.55, 0.45, 0.22, 1)
   end
 
@@ -1419,16 +1419,16 @@ function SPP.Fishing:CreateTabPanel(parent, ui)
     row.bg:SetAllPoints()
     row.bg:SetTexture("Interface\\Buttons\\WHITE8X8")
     if i % 2 == 0 then
-      row.bg:SetVertexColor(0.095, 0.105, 0.12, 0.62)
+      row.bg:SetVertexColor(0.26, 0.17, 0.115, 0.62)
     else
-      row.bg:SetVertexColor(0.06, 0.068, 0.08, 0.62)
+      row.bg:SetVertexColor(0.17, 0.11, 0.07, 0.62)
     end
     row.accent = row:CreateTexture(nil, "ARTWORK")
     row.accent:SetWidth(3)
     row.accent:SetPoint("TOPLEFT", 0, -2)
     row.accent:SetPoint("BOTTOMLEFT", 0, 2)
     row.accent:SetTexture("Interface\\Buttons\\WHITE8X8")
-    row.accent:SetVertexColor(0.35, 0.78, 1, 0.9)
+    row.accent:SetVertexColor(0.97, 0.65, 0.25, 0.9)
 
     row.title = label(row, "")
     row.title:SetPoint("TOPLEFT", 10, -4)
@@ -1474,7 +1474,7 @@ function SPP.Fishing:CreateTabPanel(parent, ui)
         end
       else
         local e = btn.entry
-        GameTooltip:SetText(e.name, 1, 1, 1)
+        SPP.UI:BeginPreview(btn, nil, e.itemId)
         GameTooltip:AddDoubleLine(T("Caught"), "x" .. tostring(e.count) .. string.format(" (%.1f%%)", e.pct or 0), 0.7, 0.8, 1, 1, 1, 1)
         if e.unitPrice and e.unitPrice > 0 then
           GameTooltip:AddDoubleLine(T("Unit value"), formatCoins(e.unitPrice), 0.7, 0.8, 1, 1, 1, 1)
@@ -1494,7 +1494,8 @@ function SPP.Fishing:CreateTabPanel(parent, ui)
       end
       GameTooltip:Show()
     end)
-    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row:SetScript("OnLeave", function(owner) SPP.UI:HidePreview(owner) end)
+    row:SetScript("OnHide", function(owner) SPP.UI:HidePreview(owner) end)
     row:SetScript("OnClick", function(btn)
       if btn.entryKind == "zone" and btn.entry and btn.entry.zone and SPP.Map and SPP.Map.OpenSource then
         local z = btn.entry.zone
@@ -1687,7 +1688,7 @@ function SPP.Fishing:RefreshTabPanel()
       else
         row.entry = entry
         row.entryKind = "catch"
-        row.accent:SetVertexColor(0.35, 0.78, 1, 0.9)
+        row.accent:SetVertexColor(0.97, 0.65, 0.25, 0.9)
         row.title:SetText(entry.name)
         local unitStr = entry.unitPrice > 0 and formatCoins(entry.unitPrice) or T("No price")
         row.sub:SetText(string.format("%s  •  %.1f%%", unitStr, entry.pct or 0))
