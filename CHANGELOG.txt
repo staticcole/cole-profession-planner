@@ -1,6 +1,466 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.74
+------
+
+- New leveling routes are saved separately for each character and realm.
+- The planner now checks your current profession skill before reopening a route. An old Cooking route starting at 134 can no longer replace a new cook's starting skill of 1.
+- The profession guide can still follow your own route as you gain skill.
+
+0.9.73
+------
+
+- The planner now uses warm tavern colors and labeled badges for trainer visits, vendor purchases, auction purchases and scrolls in your bags.
+- Browse recipes in a wider table with aligned columns and a detail pane for ingredients and sources. Hover over a scroll to see the recipe and the crafted item's effects side by side.
+- Economy now compares the cost of whole batches of intermediate materials and keeps recipe unlocks separate between routes. This fixes cases where Economy cost more than Fast.
+- Step costs now account for materials from your bags across all crafts. Recalculate saved routes to use the updated estimates.
+
+0.9.72-tbc
+----------
+
+- Added Spacebar one-key Fishing cast & reel: press Space while a fishing pole is equipped to cast Fishing, and press Space again on a splash to reel in the bobber (automatically restores normal Jump when unequipping your pole, mounting, or entering combat, and restores your original Soft Target setting on logout/disable).
+- Added a Space toggle button on the Floating Fishing Bar, a "Spacebar cast & reel" checkbox in the Fishing tab, and /cole fishkey <space|key|off> for custom keybinds.
+
+0.9.71-tbc
+----------
+
+- Added a complete Fishing (Angler) module in the new Fishing tab and compact draggable Floating Fishing Bar (/cole fish, /cole fishbar, /cole fishswap, /cole fishsound).
+- Includes double right-click easy cast (out of combat), one-click Fishing Pole + Hat/Boots gear swap with automatic combat gear restore, automatic Best Lure button with active buff timer, and Splash Sound Boost that restores your exact original audio volumes afterwards.
+- Automatically logs session and lifetime catches by zone with live Auctionator / Cole AH valuation, Gold/Hour calculation, and Cooking recipe links on hover.
+- Includes a searchable Fishing Zones & Fish database (Classic 1-300 and Outland 300-375 on TBC) with no-getaway skill thresholds, day/night/season notes, live top-fish AH prices, skill milestones, and one-click Map / TomTom waypoints.
+
+0.9.70-tbc
+----------
+
+- Fixed tooltips displaying Auction House prices (and Craft Profit) on Soulbound, Bind-on-Pickup, Quest, and Account-Bound items. Vendor Sell, Disenchant value, and Craft Cost remain shown.
+
+0.9.69-tbc
+----------
+
+- Added Cost per +1 skill and live route comparison to the Professions window overlay (shows whether the selected recipe is in your active route or how much cheaper the route's chosen recipe is per skill point, plus base -> boosted Working Overtime chance).
+- Added Avg cost / +1 skill and Covered by bags savings to route step hover tooltips, and split Materials (to buy) vs Recipes in the Estimated Cost summary tooltip.
+- Fixed partial Prep progress display in the Planner table to count upward (done/total, e.g. 10/38 -> Done) with remaining count shown in the tooltip.
+- Added explicit fallback labels (Auction (base) / Auction (Cole)) in item tooltips whenever a suffixed or unlisted item falls back from Auctionator's exact item-link price.
+
+0.9.68-tbc
+----------
+
+- Matched Auctionator tooltip prices on random-suffix gear and bag items by querying Auctionator with the exact item link (instead of only the base item ID).
+- Ensured item tooltips pull single-unit Auctionator buyout prices directly without being shadowed by older multi-stack range scan averages, and cleared stale range-scan overrides automatically whenever Auctionator finishes a scan.
+
+0.9.67-tbc
+----------
+
+- Added WoW Forever Legacy Talent "Working Overtime" support (+4% per rank, up to +20% multiplicative skill-up chance on yellow and green recipes) with automatic rank detection, a Settings sidebar dropdown (WoW Forever only), and /cole overtime <auto|0-5>.
+- Added Craft Cost (and Craft Profit after the 5% AH cut when an AH price is available) to tooltips of craftable items in bags, Auction House, and chat, including multi-output and bulk ammo recipes.
+- Added an explicit Materials (to buy) + Recipe Cost (Vendor / AH) = Step Total breakdown when hovering leveling route steps.
+
+0.9.66-tbc
+----------
+
+- Added "Auctionator prices" setting in the Planner sidebar (and /cole auctionator command), enabled by default whenever Auctionator is installed.
+- When enabled and Auctionator is detected, Cole pulls AH prices directly from Auctionator first across routes, recipe scrolls, AH Profit / DE Profit, craft overlays, and tooltips (falling back to Cole AH Scan for any missing items), and refreshes automatically whenever Auctionator finishes a scan.
+- Uncheck "Auctionator prices" at any time to use only Cole's built-in AH scanner (and TSM/Auctioneer fallbacks).
+
+0.9.65-tbc
+----------
+
+- Fixed 10-20 second game freeze / silent script timeout when calculating large profession routes (especially Blacksmithing 1-300 with full AH scans and Bags/bank + Alts/banks enabled).
+- Sped up route calculation by more than 15x via O(1) copy-on-write inventory evaluation, cached per-recipe cost templates, skill-bucketed recipe lookup, incremental baseline amortization, threshold-bucketed craft price caching, and single-pass Baganator/Syndicator bank+alt scanning.
+
+0.9.64-tbc
+----------
+
+- Fixed Reagent Bag items being missed by bag scanning on WoW Forever: crafted reagents that WoW places into your Reagent Bag (such as Solid Blasting Powder) are now counted properly in Bags/bank and immediately clear completed Prep steps when recalculating the route (with Bagnon bank double-count protection).
+- Added live bag updates to the open Planner window: crafting intermediates now updates the Bags/bank counter and Prep rows in real time, counting down remaining crafts (e.g., 12/38) and showing a green Done status once finished.
+- Fixed Leveling Guide Prep tracking when you already have partial stock in bags or crafted the same item in an earlier leveling step, prevented bouncing back to a finished Prep step mid-craft, and ensured consolidated Prep steps reactivate before later consumers if you run short.
+- Fixed Shopping List and multi-level Prep chains under-buying by 1 material when Prep steps round up to whole crafts, and enforced strict dependency order for multi-stage Prep chains.
+- Preserved per-step gross cost and vendor sellback when restoring saved routes, fixed bag-conversion material labels, and moved the outdated-price indicator to the Estimated Cost title so prices + bags never truncate.
+
+0.9.63-tbc
+----------
+
+- Consolidated duplicate intermediate Prep steps across the entire leveling route: each prep recipe (such as Solid Blasting Powder or Unstable Trigger) now appears ONCE at the first point it is needed with the exact total craft count for the whole route, instead of splitting into separate small prep steps before every consumer craft.
+- Hovering a consolidated Prep step lists all route recipes that consume it, and multi-stage prep chains keep exact topological order and total cost accounting.
+
+0.9.62-tbc
+----------
+
+- Fixed Bags/bank and Alts/banks ignoring raw materials of decomposed intermediate crafts (such as Solid Stone in bags when crafting Solid Blasting Powder, cloth for bolts, or ore for smelting bars).
+- Buying raw materials into your bags and recalculating the route now immediately deducts them from the Shopping List and total cost, and marks affected Prep steps with the green "bags" indicator.
+
+0.9.61-tbc
+----------
+
+- Removed the 24-hour expiration on scanned Auction House prices: prices from your last AH scan now remain available indefinitely until replaced by a newer scan.
+- Added clear outdated-price indicators when building a route with older scan data (6h+ or 1d+): shows an "(outdated)" tag on Estimated Cost plus the scan age notice under the route and shopping list.
+- Significantly sped up Full AH scanning on WoW Forever by using Blizzard's fast single-shot ReplicateItems dump first (2,500 listings/frame) with automatic seamless fallback to BrowseQuery whenever ReplicateItems is on its 15-minute cooldown.
+
+0.9.60-tbc
+----------
+
+- Rounded intermediate Prep steps to whole in-game crafts and whole reagent counts (no more 0.5 bars or 35.5 powders for multi-output recipes like Smelt Bronze Bar).
+- Route step materials and craft counts now display whole ceiling item quantities (e.g., x36, ~36) instead of fractional items (x0.5, x0.2, x35.5), matching what you actually buy and craft in-game.
+
+0.9.59-tbc
+----------
+
+- Added explicit intermediate "Prep" steps right inside the Leveling Route and docked Leveling Guide whenever the planner buys raw materials to craft an intermediate reagent (such as crafting Solid Blasting Powder from Solid Stone before Hi-Impact Mithril Slugs, bolts from cloth, or smelting bars from ore).
+- Main leveling steps now always display their exact in-game recipe reagents instead of hiding raw decomposed materials inside them, while keeping the Shopping List and total cost identical with zero double-counting.
+- Clicking a Prep step opens the profession directly to that intermediate recipe, and the docked Leveling Guide automatically steps through the prep craft first while raw materials are in your bags before advancing to the main craft.
+
+0.9.58-tbc
+----------
+
+- Fixed 1-point producer/consumer ping-pong in leveling routes (for example, Engineering alternating every single skill point between Heavy Blasting Powder and Crafted Solid Shot across 133-139).
+- Intermediate lookahead now tracks cumulative crafted production instead of refilling stock one craft at a time as a consumer drains it, producing clean contiguous steps with equal or lower total cost.
+
+0.9.57-tbc
+----------
+
+- Fixed AH Profit and DE Profit row alignment: split the amber Buy recipe badge and source/reagent summary into two dedicated single-line regions with compact coin formatting so gold/silver/copper icons stay perfectly aligned on the baseline.
+- Rebalanced column spacing across Recipe, Profession, Source/DE Reagents, Craft Cost, AH Net/DE Value, Net Profit/DE Profit, and ROI so large numbers (+4104%, 200g+) never crowd adjacent columns.
+- Eliminated duplicate Auction/Vendor/Disenchant blocks on AH Profit and DE Profit hover tooltips on WoW Forever, and added the explicit After 5% AH Cut line to the disenchant breakdown.
+
+0.9.56-tbc
+----------
+
+- Native item tooltips on AH Profit and DE Profit: hovering any craft row now shows the full Blizzard item tooltip (stats, item level, binding) with Cole's craft cost, AH value, and disenchant breakdown cleanly below.
+- Real item icons everywhere: Planner, Recipe Library, AH Profit, DE Profit, Recipe Options, Craft List, and the docked Leveling Guide now prefer the crafted item's icon over generic trade spell icons wherever possible.
+- BoP safety filtering: DE Profit no longer suggests crafting Bind-on-Pickup items for disenchanting unless your current character has Enchanting, that profession, and already knows the recipe; AH Profit always excludes BoP items.
+- Explicit recipe purchase tags: unlearned scroll recipes on AH Profit and DE Profit now clearly highlight that the recipe needs to be bought and display its Auction House (or vendor) price right in the row and tooltip.
+- Click-to-open profession at recipe: clicking a recipe's profession (or row) on AH Profit, DE Profit, or Recipe Library opens that profession window and selects the exact recipe automatically.
+
+0.9.55-tbc
+----------
+
+- Added two dedicated craft profitability analysis tabs in the main window:
+  - "AH Profit" finds the most profitable items to craft and sell on the Auction House (after the 5% AH cut).
+  - "DE Profit" finds the most profitable gear crafts to disenchant into enchanting reagents, showing expected DE value, DE profit, ROI%, and primary reagent drops per row (with full probabilities in the hover tooltip).
+- Both tabs support My Profs / Current / All Profs scope switching, Known only and Profit > 0 filters, live search (by recipe, profession, reagent, or DE reagent), sorting by Profit / ROI % / Cost, and one-click AH reagent search, + Craft List, and Map actions.
+- Fully localized in English and Russian.
+
+0.9.54-tbc
+----------
+
+- Added profession skill-cap unlock steps (Artisan 225-300 for all 10 professions, Expert 150-225 books/special trainers, and TBC Master 300-375 Outland trainers/books) directly inside the Leveling Route and docked Leveling Guide whenever your route crosses a cap you have not unlocked yet.
+- Each unlock step shows the faction-appropriate trainer, vendor, or quest giver with zone, coordinates, quest/book details (such as Clamlette Surprise for Cooking, Triage for First Aid, and Annora in Uldaman for Enchanting), and TomTom /way command — click any unlock step to open it on the map or set a TomTom waypoint.
+
+0.9.53-tbc
+----------
+
+- Full audit across all 10 professions on both WoW Forever and TBC Classic:
+  - Blocked intermediate reagent decomposition via unlearned vendor/drop/quest/reputation recipes (such as Bolt of Imbued Netherweave, Thorium Tube, Thorium Widget, Truesilver Transformer, Delicate Arcanite Converter, Shadow Oil, Heavy Knothide Leather, Large Prismatic Shard) and specialization-locked recipes unless your character or alt actually knows them (or the route has already acquired them).
+  - Restored missing Classic trainer/default sources on WoW Forever for 18 standard recipes (Copper Tube, Copper Modulator, Crafted Heavy/Solid Shot, Hi-Impact Mithril Slugs, Mithril Gyro-Shot, Salt Shaker, Cloak Resistance enchants, Leatherworking quivers/ammo pouches, and Basic Campfire).
+  - Replaced bare "No usable recipe at skill X" errors with clear, actionable hints telling you when to enable Vendor trips or scan Auction recipes (with an example recipe name) whenever a profession runs out of trainer-only recipes.
+
+0.9.52-tbc
+----------
+
+- Fixed Mining leveling routes failing with "No usable recipe at skill 140" across skill brackets where smelting does not grant skill-ups.
+- Mining routes now automatically insert clear "Mine ore veins" gathering steps to bridge non-smeltable gaps (e.g. 140-145, 185-205) and continue planning all remaining smelting steps up to 300/375 in both the Planner and the docked Leveling Guide.
+
+0.9.51-tbc
+----------
+
+- Fixed a bug where having Mining at a low skill level still expanded high-level bars (such as Steel Bar at 165, Mithril Bar at 175, or Thorium Bar at 230+) into raw ore and coal that your character could not smelt yet.
+- The planner, Recipe Library, craft-page overlay, and recipe tooltips now strictly check your actual profession skill rank (including same-realm alts) before decomposing any bar or intermediate craft, and no longer auto-decompose via cooldown recipes (Mooncloth, Transmutes) or unlearned quest/raid recipes (Smelt Dark Iron, Smelt Elementium).
+- The Mining status line in Settings now shows the exact Mining skill level being applied (e.g. "Mining (150): ore smelting up to skill 150 is included.").
+- Route step tooltips now show "Recipe reagents (per craft)" above "Shopping materials for this step" whenever raw materials are purchased for smelting or sub-crafting.
+
+0.9.50-tbc
+----------
+
+- Fixed several edge cases where purchasable recipe prices were missed or misdisplayed in leveling routes and Shopping Lists:
+  - Vendor and limited-stock recipes planned from the Auction House now display their real Auction House price in the Shopping List (matching Estimated Cost) and remain included in Search at Auction House instead of being labeled "(Vendor)" at 0c or vendor price.
+  - Fixed AH browse scans on non-commodity recipe scrolls so listings with a valid buyout price are always recorded as available for the route planner.
+  - Completing a full AH scan now clears stale single-item scan records so sold-out recipes are never treated as still listed, and newer targeted scans confirming 0 listings now override older full-scan prices.
+  - Drop, quest, and reputation recipe scrolls already in your bags or bank are now recognized as owned and free (0c).
+  - Filled in official vendor buy prices for 120+ WoW Forever and 170+ TBC Classic vendor scrolls that previously had 0c vendor prices.
+  - Added a dedicated "Recipe Cost" line to route step tooltips whenever a step includes buying a recipe scroll.
+
+0.9.49-tbc
+----------
+
+- Enhanced tooltips for purchasable and drop recipes across the Leveling Route, Shopping List, Recipe acquisition window, Recipe Library, docked Leveling Guide, and recipe scroll items:
+  - Shows where the recipe is found (vendor or mob + zone, plus Auction House + original source when bought from the AH).
+  - Shows the recipe's discounted Vendor price (if sold by a vendor) and current Auction House price (with scan age, or "No AH price" when unlisted).
+  - Shows the Cost per craft (material cost of crafting 1x of the recipe) on route steps, shopping recipes, recipe options, and the Leveling Guide.
+- Fixed the Recipe Library search box so the "Search" / "Поиск" placeholder text disappears immediately as soon as you start typing and reappears when cleared.
+
+0.9.48-tbc
+----------
+
+- Upgraded leveling route planning logic for both WoW Forever and TBC Classic:
+  - Excluded long-cooldown recipes (Mooncloth, Primal Mooncloth, Spellcloth, Shadowcloth, Transmutes, Void Sphere, Snowmaster 9000, Brilliant Glass, and any 1h+ cooldown craft) from leveling routes so routes never tell you to wait weeks on cooldowns.
+  - Added profession specialization gating so Goblin/Gnomish Engineering, Armorsmith/Weaponsmith Blacksmithing, and Dragonscale/Elemental/Tribal Leatherworking recipes are only recommended if your character knows that specialization.
+  - Excluded dungeon and raid vendors (Dire Maul, Blackrock Depths, Gnomeregan, Karazhan, Black Temple, Hyjal) from automatic vendor-trip steps, and applied your active vendor reputation/rank discount to regular vendor recipe scroll prices.
+  - Added intermediate-craft lookahead (crediting bolts, blasting powders, grinding stones, hides, and tubes reused in later steps) and post-pass pruning of any purchased recipe scroll that fails to lower the full route's total cost.
+
+0.9.47-tbc
+----------
+
+- Conducted a full audit of recipe acquisition sources across both WoW Forever and TBC Classic: removed false Trainer sources from 94 pattern, schematic, formula, plan, recipe, and jewelcrafting design recipes that were only moved to trainers in WotLK (including Wizardweave Robe & Turban, Thorium Widget & Grenade, Thorium Tube, Runecloth Robe/Cloak/Gloves/Boots, Superior Mana & Major Healing Potions, Mighty Rage Potion, Thorium & Imperial Plate plans, Wicked & Runic Leather patterns, Enchanting formulas, and TBC Alchemy/Jewelcrafting scrolls).
+- Restored accurate Classic/TBC vendors (with faction & coordinates, including Gearcutter Cogspinner & Sovik, Darnall, Qia, Xizzer Fizzbolt, Ulthir & Algernon, Soolie Berryfizz & Kor'geld, Evie Whirlbrew, Jase Farlane), mob drops (Dark Caster, Blackrock Slayer, etc.), world drops, and quests so the Planner and Leveling Guide never send you to a trainer for a scroll recipe.
+- Stopped assuming unverified Forever-only recipes without curated sources are taught by trainers, preventing special/raid recipes from appearing as free trainer steps.
+
+0.9.46-tbc
+----------
+
+- Fixed profession trainer references so recipes only list trainers who can actually teach that skill tier:
+  - On WoW Forever, Artisan (226-300) recipes now point strictly to Artisan trainers (Kylanna Windwhisper / Rogvar, Brikk Keencraft, Annora, Buzzek Bracketswing, Drakk Stonehand / Hahrana Ironhide, Timothy Worthington / Daryl Stack, Doctor Gustaf VanHowzen / Doctor Gregory Victor), and Expert (151-225) recipes no longer show Apprentice or Journeyman trainers.
+  - On TBC Classic Anniversary, Master (301-375) recipes now point strictly to Outland Master trainers (plus specialization masters), removing Azeroth Artisan trainers and Apprentice/Journeyman trainers that had leaked onto higher-tier recipes.
+
+0.9.45-tbc
+----------
+
+- Item tooltips for vendor-sold materials (such as Coal, threads, vials, fluxes, and spices) now display both the discounted Vendor price and the current Auction House price, while leveling routes and craft costs continue to use exact vendor pricing.
+- Cleaned up the WoW Forever recipe source database: removed 66 non-Vanilla NPCs and zones (Silvermoon City, The Exodar, Azuremyst Isle, Bloodmyst Isle, Eversong Woods, Ghostlands, and Cataclysm trainers), restored pre-Cataclysm zone names (The Barrens, Stranglethorn Vale), replaced N/A locations with proper zones, and fixed mismatched zone labels for border mobs and NPCs.
+
+0.9.44-tbc
+----------
+
+- Added expected Disenchant value and reagent drop probabilities directly to item tooltips for all disenchantable Uncommon, Rare, and Epic weapons and armor — showing each possible dust, essence, shard, or crystal with its drop chance, quantity range, and expected gold contribution (using accurate Classic/Forever and TBC brackets).
+- Added Disenchant Value and DE Profit to recipe tooltips, Recipe Library rows, and the profession craft-page overlay for recipes that craft disenchantable gear.
+- Fully localized in English and Russian.
+
+0.9.43-tbc
+----------
+
+- Improved Economy route planning so it truly finds the cheapest path: removed the 12% switching inertia and the permanent recipe lockout that could cause overpaying after using free bag items, and guaranteed Economy routes are never more expensive than Fast routes.
+- Improved vendor and Auction House recipe evaluation: one-time recipe scroll prices are now amortized across the full range where the recipe saves gold, and recipes seen during Scan Full AH are now automatically eligible for your route.
+- Added a Vendor sellback checkbox in Settings (on by default) to subtract guaranteed vendor resale value of crafted items (excluding intermediates reused in later steps), with a Gross / Vendor Sellback / Net cost breakdown in tooltips.
+
+0.9.42-tbc
+----------
+
+- Added full Russian localization across the Planner window, Recipe Library, craft-page overlay, Leveling Guide, Craft List, Auction House bar, item & recipe tooltips, and chat messages.
+- Added a quick EN / RU toggle button in the Planner header (plus /cole lang <auto|en|ru>) so you can switch languages instantly without reloading, even on an English game client.
+- Automatically uses Russian on ruRU game clients, including localized profession detection and Russian addon notes.
+
+0.9.41-tbc
+----------
+
+- Fixed a missing arrow glyph box in the Skill Path summary card by using standard font-safe characters.
+- Aligned Shopping List prices cleanly on a single line by moving the (Vendor) label next to the material name and widening the Cost column.
+
+0.9.40-tbc
+----------
+
+- Added a 3-card route summary strip (Estimated Cost, Skill Path, and Crafts & Time) plus a helpful empty-state hint inside the Leveling Route panel.
+- Polished icons and rows across the entire addon: cropped clean icons with gold borders, color-coded difficulty stripes on route steps and recipe rows, green dots next to known recipes, subtle green tinting on vendor supplies in the Shopping List, and a gold underline on the active Recipe Library filter.
+- Unified the look of the Recipe Overlay, Leveling Guide (now with a live route progress bar), and Craft List window with matching slate-gold gradient headers and crisp dividers.
+
+0.9.39-tbc
+----------
+
+- Redesigned the main Planner window with bordered section cards, the Cole emblem header, active tab indicator, live AH scan progress bar, interactive scrollbars on every list, and standard Blizzard coin icons throughout routes, shopping lists, and recipes.
+- Added a Vendor Discount dropdown and a quick Max range button directly in the Settings sidebar, plus wider profession dropdowns so long profession names no longer cut off.
+- Upgraded the Recipe Library with a native Blizzard search box (searches recipes, materials, and alts), All / Known / Profitable quick filters, Skill / Profit / Cost sorting, a Craft Cost column, and one-click AH (batch reagent search) and + (add to Craft List) buttons on every recipe row.
+- Clicking a learned step in your Leveling Route now jumps straight to that recipe in your open profession window.
+
+0.9.38-tbc
+----------
+
+- Improved the recipe card layout so the one-click Search AH button sits cleanly beside Craft Cost without cutting off the full Auction Value and Profit line below it.
+
+0.9.37-tbc
+----------
+
+- Cleaned up the Planner sidebar on WoW Forever by removing the unnecessary expansion and phase selectors (and hiding the phase badge in the header).
+
+0.9.36-tbc
+----------
+
+- Auction prices now refresh automatically whenever you browse, search, or click items at the Auction House — no need to rescan everything just to update a few materials.
+- Added a one-click Search AH button right on every recipe page (plus Buy List at the Auction House and /cole buy) to open all auction materials for a craft in a single Auction House list, automatically skipping vendor supplies.
+
+0.9.35-tbc
+----------
+
+- Made item tooltips cleaner by removing the AH listing count next to auction prices and adding each item's Vendor Sell value with standard gold, silver, and copper coin icons.
+- Standard profession vendor supplies (threads, dyes, vials, fluxes, spices, rods, woods) now always use vendor prices instead of auction prices, automatically factoring in your reputation and PvP Rank 3 discounts while showing all discount tiers (0% / -10% / -20%) in tooltips.
+- Added /cole discount to override or auto-detect your vendor discount.
+
+0.9.34-tbc
+----------
+
+- Switched item, recipe, craft-overlay, and planner tooltips to standard Blizzard tooltip typography with native gold/silver/copper coin icons and grouped digits.
+- Added Craft Cost, Auction Value, and Craft Profit (with ROI%) from the latest AH scan directly to recipe item tooltips (Patterns/Plans/Formulas/Schematics) and recipe spell tooltips.
+- Replaced branded Cole button labels with clear action names across the UI: Plan Route, + Craft List, Planner, Scan Full AH, Craft List, Buy List, and Leveling Guide / Recalc Route.
+- Added a docked profession toolbar with a one-click Plan Route button right on ProfessionsFrame, TradeSkillFrame, and CraftFrame to immediately calculate the leveling path for the open profession from your current skill.
+
+0.9.33-tbc
+----------
+
+- Filtered out 328 unimplemented Season of Discovery ghost DB2 recipes from the WoW Forever dataset whose reagents or outputs do not exist in Forever ItemSparse, eliminating Missing item names errors (such as 236656, 221021, 234007) during Leatherworking and other 250-300 AH scans.
+- Allowed modern C_AuctionHouse targeted scans to query by numeric itemId without aborting on uncached item names.
+- Replaced the Auctionator-only Create scan list button with Scan Full AH whenever Auctionator is not installed.
+
+0.9.32-tbc
+----------
+
+- Fixed Auction House button layout on WoW Forever and TBC Classic by docking a dedicated Cole AH toolbar strip (Scan Full AH, Manage, Cole list) cleanly above the top-right edge of the Auction House window with elevated FrameLevel above NineSlice so buttons never clip behind the title bar or Filter/Search controls.
+- Raised profession title-bar button FrameLevel above NineSlice for reliable visibility on modern 12.x frames.
+
+0.9.31-tbc
+----------
+
+- Added Mastercraft-style Full Auction House scanning directly via Blizzard AH APIs (fast C_AuctionHouse.SendBrowseQuery pagination on WoW Forever with no 15-minute cooldown, ReplicateItems fallback, and Classic getAll chunked scanning on TBC).
+- Added a one-click Scan Full AH button directly on the Auction House title bar and in the Planner toolbar, plus /cole fullscan.
+- Surfaced Cole AH Scan prices across the entire addon (Craft Overlay costs & profits, Planner routes, Shopping List, Recipe Library, Craft List) with top priority after live 30-minute volume scans.
+- Added live Cole AH price and available quantity lines to item tooltips across bags, chat links, and profession windows, with /cole tooltips to toggle.
+
+0.9.30-tbc
+----------
+
+- Fixed WoW Forever DB2 recipe export so lowered Forever learn skills (355 recipes, including Runic Leather Bracers 250/270/280/290) are no longer overridden by higher legacy Vanilla ranks.
+- Fixed RecipeOverlay layout inside ProfessionsFrame SchematicForm using dual BOTTOMLEFT/BOTTOMRIGHT anchoring and live OnSizeChanged bar width recalculation so the color scale never overflows the panel.
+- Fixed + Cole button FrameLevel on ProfessionsFrame title bars and cleared right-side profession tabs for the Docked Guide companion.
+
+0.9.29-tbc
+----------
+
+- Added a Mastercraft-style craft-page overlay (RecipeOverlay) directly on ProfessionsFrame, TradeSkillFrame, and CraftFrame.
+- Displays a proportional Orange/Yellow/Green skill-up color bar with a live current-skill marker, breakpoint numbers, live skill-up probability percentage, and expected crafts per point, plus a detailed hover tooltip showing remaining points in each color.
+- Displays live craft cost, AH value, net profit, and ROI% (after 5% AH cut) directly on the craft page with an itemized per-reagent cost breakdown tooltip.
+- Added live skill-up percentage to the Docked Guide companion panel.
+
+0.9.28-tbc
+----------
+
+- Fixed Core.lua load-time crash on WoW Forever (1.60.1 / modern 12.x engine) caused by registering removed legacy CRAFT_SHOW and CRAFT_UPDATE events, which prevented the minimap icon and /cole from initializing.
+- Added modern WowStyle1DropdownTemplate dropdown support alongside classic UIDropDownMenuTemplate so the planner UI opens cleanly on WoW Forever without legacy dropdown globals.
+- Added AddonCompartmentFrame registration, raised minimap button frame level above modern minimap borders, and guarded against zero minimap width during early login.
+
+0.9.27-tbc
+----------
+
+- Refreshed the Cole Profession Planner emblem artwork and in-game 64x64 minimap icon (ColeIcon.tga).
+- Added rich Shopping List material tooltips showing unit price, price provider, total cost, bag stock, and share of total route cost (highlighting 25%+ bottleneck materials).
+- Added estimated total craft cost, a one-click LF Craft Trade/LFG message generator with copy dialog, and /cole lf to Cole Craft List.
+- Added a quick How to learn action in the Docked Guide companion panel when the active route step requires acquiring a recipe.
+- Persisted the main planner window position across reloads and added X-Curse-Project-ID metadata to TOC files.
+
+0.9.26-tbc
+----------
+
+- Added a built-in Blizzard Auction House scanner (VanillaScanner) supporting both modern C_AuctionHouse and classic QueryAuctionItems without requiring Auctionator, plus /cole scan and /cole scan stop.
+- Added WoW Forever client support (Interface 16001 / 1.60.1), C_TradeSkillUI and C_Item compatibility, and a dedicated wago.tools DB2 item and recipe sync pipeline.
+- Added a Crafting Profit & Margin calculator (with 5% AH cut and ROI%) in Recipe Library rows, tooltips, and a Sort: Profit toggle.
+- Added a cross-character Alt Recipe Book recording known recipes per character, displaying Known by in tooltips, filtering by alt name, and exposing /cole who <recipe>.
+- Added a Docked Mini-Guide companion panel beside profession windows showing the current route step, live bag reagent counts, one-click Select recipe, and /cole guide toggle.
+
+0.9.25-tbc
+----------
+
+- Fixed whole-batch item conversions so partial essence/mote stacks cannot produce fractional items and split surpluses remain in stock.
+- Optimized Auctionator quantity pricing to eliminate frame stalls on high-volume realms.
+- Prevented Cole Craft List auction searches from recalculating or overwriting the leveling route in the background.
+- Fixed cycle-induced cache poisoning and memoized profession keys in price resolution.
+- Ensured bank and alt inventory lookups always check Runed Rods, Engineering tools, and owned recipe items.
+- Fixed the Auction recipes checkbox toggle, persisted Bags/bank and Auction recipes settings, clamped the main window to the screen, fixed the client status tooltip and shopping status colors, and added Enter/Escape handling and active tab highlights.
+- Added single-line row bounds, full-reagent tooltips, and live profession selection sync to the Cole Craft List manager.
+- Updated /cole price and /cole clearprice output, added /cole help, and removed duplicate Reputation prefixes in vendor summaries.
+
+0.9.24-tbc
+----------
+
+- Made left-click on + Cole immediately add the currently selected profession recipe.
+- Kept right-click on + Cole as the shortcut to the full list manager.
+- Verified that materials from multiple recipes are aggregated into one multi-search with their quantities.
+- Added recipe and auction-material counts to the Auctionator search confirmation.
+
+0.9.23-tbc
+----------
+
+- Replaced the two profession-overlay actions with one compact Cole list button.
+- Anchored the list button to the stable planner control in the profession title bar.
+- Moved Add selected recipe into the list manager to avoid covering recipe profit and reagents.
+
+0.9.22-tbc
+----------
+
+- Added a movable Cole Craft List manager for recipes selected in profession windows.
+- Added per-recipe craft counts, material previews, increment, decrement and remove controls.
+- Added Add selected recipe, Clear all and Search in Auctionator actions to the manager.
+- Preserved material-only lists created by 0.9.21 as a removable imported entry.
+
+0.9.21-tbc
+----------
+
+- Added Add to Cole list buttons to TradeSkillFrame and CraftFrame recipes.
+- Added a persistent, aggregated Cole Craft List with craft-count and bag/bank handling.
+- Added a one-click Cole list button at the Auction House to create and search the Auctionator list.
+- Kept fixed-price vendor supplies out of Auctionator and added list status, tooltip and clear controls.
+
+0.9.20-tbc
+----------
+
+- Added a Skip missing reqs option for temporarily unreachable progression formulas.
+- Removed skipped formulas from route price scans and kept them visible in Recipe options.
+- Added clear fallback-route warnings and preserved the setting with saved routes.
+
+0.9.19-tbc
+----------
+
+- Added Arclight Spanner and Gyromatic Micro-Adjustor as independent required Engineering crafts.
+- Planned each missing Engineering tool exactly once before the leveling recipes that need it.
+- Reused tools found in the selected bags or bank instead of crafting them again.
+
+0.9.18-tbc
+----------
+
+- Made recipe items in the shopping list clickable and linked them back to their profession recipe.
+- Added every required route recipe to Recipe sources, including trainer and vendor acquisitions.
+- Changed route recipe clicks to open focused How to learn details before opening a map.
+- Rebuilt Recipe acquisition as a movable, clamped, fully opaque top-level dialog.
+- Raised the trainer/vendor source picker above acquisition details and retained distance sorting.
+
+0.9.17-tbc
+----------
+
+- Stopped gray, green and yellow mandatory Runed Rod crafts from being counted as guaranteed skill points.
+- Kept each missing rod as a required one-craft prerequisite without shifting the real leveling range.
+- Continued to count an orange mandatory rod as one guaranteed skill point.
+- Added explicit same-skill craft labels and preserved skill-gain state in saved routes.
+
+0.9.16-tbc
+----------
+
+- Rebuilt leveling rows with fixed text bounds so recipe details cannot overlap adjacent rows.
+- Limited recipe names to one line and material summaries to two lines; full details remain in the tooltip.
+- Split cost and route flags into separate single-line fields.
+- Increased row spacing and reduced visible route rows to seven for consistent vertical rhythm.
+
+0.9.15-tbc
+----------
+
+- Added a no-travel route policy that skips unknown vendor recipes by default.
+- Added a Vendor trips option for players who want cheaper routes that require travel.
+- Listed skipped vendor recipes as alternatives with estimated savings and mapped sources.
+- Added a one-click route switch between no-travel and vendor-trip plans in Recipe options.
+- Kept learned recipes, recipes already in inventory and confirmed auction copies usable without vendor travel.
+
+0.9.14-tbc
+----------
+
+- Stopped unknown seasonal recipes from entering leveling routes until the character has learned them.
+- Required fresh in-game stock confirmation before using limited vendor recipes such as Schematic: Red Firework.
+- Added automatic limited-recipe stock scans when opening or updating the relevant merchant window.
+- Added a Recipe options window for mapped vendors, auction alternatives, savings and blocked seasonal acquisitions.
+- Added explicit Buy recipe, Learn recipe and Train recipe requirements to route rows and tooltips.
+- Corrected Large Blue Rocket to its Lunar Festival, level 35, 5 Coins of Ancestry, Bind-on-Pickup acquisition.
+
+0.9.13-tbc
+----------
+
+- Saved the latest successful route separately for each profession and restored it after reloads or profession switches.
+- Preserved the purchased-material shopping list, route steps, costs and craft-time estimates in a compact SavedVariables snapshot.
+- Stopped planning blocks at newly available recipe thresholds before reevaluating the best recipe.
+- Kept five-point blocks as the maximum block size instead of crossing a better recipe unlock by one skill point.
+
 0.9.12-tbc
 ----------
 

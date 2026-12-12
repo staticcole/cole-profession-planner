@@ -30,19 +30,23 @@ local function setHidden(hidden)
   ColeProfessionPlannerDB.hideMinimap = settings.hide
 end
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function handleClick(mouseButton)
   if mouseButton == "RightButton" then
     SPP.Minimap:Hide()
-    print("|cff75c94fCole:|r minimap icon hidden. Use /cole minimap to restore it.")
+    print("|cff75c94fCole:|r " .. T("minimap icon hidden. Use /cole minimap to restore it."))
   else
     SPP.UI:Toggle()
   end
 end
 
 local function addTooltip(tooltip)
-  tooltip:AddLine("Cole Profession Planner")
-  tooltip:AddLine("Left click: open planner", 1, 1, 1)
-  tooltip:AddLine("Right click: hide icon", 1, 1, 1)
+  tooltip:AddLine(T("Cole Profession Planner"))
+  tooltip:AddLine(T("Left click: open planner"), 1, 1, 1)
+  tooltip:AddLine(T("Right click: hide icon"), 1, 1, 1)
 end
 
 function SPP.Minimap:GetPosition(position, width, height, shape)
@@ -62,13 +66,35 @@ function SPP.Minimap:GetPosition(position, width, height, shape)
 end
 
 local function updatePosition(button)
+  if not button or not Minimap then return end
   local shape = GetMinimapShape and GetMinimapShape() or "ROUND"
   local settings = getSettings()
-  local x, y = SPP.Minimap:GetPosition(
-    settings.minimapPos, Minimap:GetWidth(), Minimap:GetHeight(), shape
-  )
+  local width = Minimap.GetWidth and Minimap:GetWidth() or 140
+  local height = Minimap.GetHeight and Minimap:GetHeight() or 140
+  if not width or width <= 10 then width = 140 end
+  if not height or height <= 10 then height = 140 end
+  local x, y = SPP.Minimap:GetPosition(settings.minimapPos, width, height, shape)
   button:ClearAllPoints()
   button:SetPoint("CENTER", Minimap, "CENTER", x, y)
+end
+
+function SPP.Minimap:RegisterCompartment()
+  if self.compartmentRegistered then return end
+  if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
+    local ok = pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, {
+      text = "Cole Profession Planner",
+      icon = ICON_PATH,
+      notCheckable = true,
+      func = function() SPP.UI:Toggle() end
+    })
+    if ok then self.compartmentRegistered = true end
+  end
+end
+
+function SPP.Minimap:RefreshPosition()
+  if self.button and not self.usingLibDBIcon then
+    updatePosition(self.button)
+  end
 end
 
 function SPP.Minimap:CreateStandardButton()
@@ -87,13 +113,16 @@ function SPP.Minimap:CreateStandardButton()
   if not self.dataObject then return false end
 
   self.iconLibrary = iconLibrary
-  iconLibrary:Register(BUTTON_NAME, self.dataObject, getSettings())
+  if not (iconLibrary.IsRegistered and iconLibrary:IsRegistered(BUTTON_NAME)) then
+    iconLibrary:Register(BUTTON_NAME, self.dataObject, getSettings())
+  end
   self.button = iconLibrary:GetMinimapButton(BUTTON_NAME)
   self.usingLibDBIcon = self.button ~= nil
   return self.usingLibDBIcon
 end
 
 function SPP.Minimap:Create()
+  self:RegisterCompartment()
   if self.button or not Minimap then return end
   if self:CreateStandardButton() then return end
 
@@ -101,7 +130,8 @@ function SPP.Minimap:Create()
   self.button = button
   button:SetSize(31, 31)
   button:SetFrameStrata("MEDIUM")
-  button:SetFrameLevel(8)
+  local minimapLevel = Minimap.GetFrameLevel and Minimap:GetFrameLevel() or 0
+  button:SetFrameLevel(math.max(8, minimapLevel + 10))
   button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   button:RegisterForDrag("LeftButton")
   button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")

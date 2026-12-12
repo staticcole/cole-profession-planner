@@ -1,5 +1,9 @@
 SPP.Map = SPP.Map or {}
 
+local function T(key, ...)
+  return SPP.T and SPP:T(key, ...) or (select("#", ...) > 0 and string.format(key, ...) or key)
+end
+
 local function showWorldMap(mapId)
   if not WorldMapFrame and UIParentLoadAddOn then pcall(UIParentLoadAddOn, "Blizzard_WorldMap") end
   if not WorldMapFrame then return false end
@@ -21,7 +25,7 @@ end
 
 local function sourceTitle(source, includeLocation, includeCoordinates)
   local S = SPP.S
-  local title = source[S.NPC_NAME] or source[S.NAME] or "Recipe source"
+  local title = source[S.NPC_NAME] or source[S.NAME] or T("Recipe source")
   local location = source[S.LOCATION]
   if includeLocation and location and location ~= "N/A" then title = title .. " - " .. location end
   if includeCoordinates and source[S.X] and source[S.Y] then
@@ -65,10 +69,10 @@ function SPP.Map:GetSourceDistance(source)
 end
 
 function SPP.Map:OpenSource(source)
-  if not source then return false, "This source has no map location" end
+  if not source then return false, T("This source has no map location") end
   local S = SPP.S
   local mapId, x, y = source[S.MAP_ID], source[S.X], source[S.Y]
-  if not mapId then return false, "This source has no map location" end
+  if not mapId then return false, T("This source has no map location") end
   local title = sourceTitle(source, false, false)
   if TomTom and TomTom.AddWaypoint and x and y then
     TomTom:AddWaypoint(mapId, x / 100, y / 100, {
@@ -77,7 +81,7 @@ function SPP.Map:OpenSource(source)
   end
   local mapOpened = showWorldMap(mapId)
   if x and y then
-    local suffix = TomTom and " (TomTom waypoint added)" or mapOpened and "" or " (open the world map manually)"
+    local suffix = TomTom and T(" (TomTom waypoint added)") or mapOpened and "" or T(" (open the world map manually)")
     return true, string.format("%s: %.1f, %.1f%s", title, x, y, suffix)
   end
   return true, title
@@ -90,6 +94,8 @@ function SPP.Map:CreateSourcePicker()
   picker:SetSize(560, 440)
   picker:SetPoint("CENTER")
   picker:SetFrameStrata("FULLSCREEN_DIALOG")
+  picker:SetFrameLevel(200)
+  if picker.SetToplevel then picker:SetToplevel(true) end
   picker:SetClampedToScreen(true)
   picker:EnableMouse(true)
   picker:EnableMouseWheel(true)
@@ -102,7 +108,7 @@ function SPP.Map:CreateSourcePicker()
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 24,
     insets = { left = 8, right = 8, top = 8, bottom = 8 }
   })
-  picker:SetBackdropColor(0.025, 0.03, 0.025, 1)
+  picker:SetBackdropColor(0.095, 0.055, 0.032, 1)
   local solidBackground = picker:CreateTexture(nil, "BACKGROUND")
   solidBackground:SetPoint("TOPLEFT", 9, -9)
   solidBackground:SetPoint("BOTTOMRIGHT", -9, 9)
@@ -167,10 +173,10 @@ function SPP.Map:UpdateSourcePicker()
       local source = entry.source
       row.source = source
       row.name:SetText(sourceTitle(source, false, false))
-      local location = source[SPP.S.LOCATION] and source[SPP.S.LOCATION] ~= "N/A" and source[SPP.S.LOCATION] or "Unknown location"
+      local location = source[SPP.S.LOCATION] and source[SPP.S.LOCATION] ~= "N/A" and source[SPP.S.LOCATION] or T("Unknown location")
       local coordinates = source[SPP.S.X] and string.format("  %.1f, %.1f", source[SPP.S.X], source[SPP.S.Y]) or ""
       row.details:SetText(location .. coordinates)
-      row.distance:SetText(entry.distance and string.format("%.0f %s", entry.distance, entry.unit) or "")
+      row.distance:SetText(entry.distance and string.format("%.0f %s", entry.distance, T(entry.unit)) or "")
       row:Show()
     end
   end
@@ -196,7 +202,7 @@ function SPP.Map:ShowSourcePicker(recipe, sources)
     if (a.distance ~= nil) ~= (b.distance ~= nil) then return a.distance ~= nil end
     return sourceTitle(a.source, true, false) < sourceTitle(b.source, true, false)
   end)
-  picker.title:SetText(recipe[SPP.R.NAME] .. " - choose source")
+  picker.title:SetText(T("%s - choose source", SPP.Data:GetRecipeName(recipe)))
   self:UpdateSourcePicker()
   picker:Show()
   return true
@@ -204,7 +210,7 @@ end
 
 function SPP.Map:OpenRecipeSources(recipe, maxExpansion, maxPhase)
   local sources = SPP.Data:GetMappableSources(recipe, maxExpansion, maxPhase)
-  if #sources == 0 then return false, "This recipe has no mapped source in the selected phase" end
+  if #sources == 0 then return false, T("This recipe has no mapped source in the selected phase") end
   if #sources == 1 then return self:OpenSource(sources[1]) end
   return self:ShowSourcePicker(recipe, sources)
 end

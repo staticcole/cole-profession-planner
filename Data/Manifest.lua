@@ -1,1 +1,1 @@
-SPP_DATA_MANIFEST = "{\"recipeCount\":2007,\"conversionCount\":13,\"sourceCount\":1332,\"professions\":[\"alchemy\",\"blacksmithing\",\"cooking\",\"enchanting\",\"engineering\",\"first-aid\",\"jewelcrafting\",\"leatherworking\",\"mining\",\"tailoring\"]}"
+SPP_DATA_MANIFEST = "{\"target\":\"tbc\",\"build\":null,\"recipeCount\":2007,\"conversionCount\":13,\"sourceCount\":1496,\"itemCount\":3662,\"professions\":[\"alchemy\",\"blacksmithing\",\"cooking\",\"enchanting\",\"engineering\",\"first-aid\",\"jewelcrafting\",\"leatherworking\",\"mining\",\"tailoring\"]}"
