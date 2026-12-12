@@ -2379,8 +2379,8 @@ end
 function SPP.UI:SyncProfessionSkill(force)
   local known = SPP.Client:GetProfessions()[self.profession]
   local previousSkill = self.skill
-  if known then
-    self.skill = known.rank or self.skill or 1
+  if known or force then
+    self.skill = math.max(1, known and known.rank or 1)
     local currentFrom = self.fromBox and tonumber(self.fromBox:GetText()) or nil
     if self.fromBox and (force or not currentFrom or currentFrom == previousSkill) then
       self.fromBox:SetText(self.skill)
@@ -2492,10 +2492,12 @@ function SPP.UI:OpenProfessionRecipe(recipe)
 end
 
 function SPP.UI:LoadSavedPlan(profession)
-  local savedPlans = ColeProfessionPlannerDB and ColeProfessionPlannerDB.savedPlans
-  local plan = SPP.Planner:RestorePlan(savedPlans and savedPlans[profession])
+  if not profession then return false end
+  local known = SPP.Client:GetProfessions()[profession]
+  local plan = SPP.Client:GetSavedRoute(profession, known and known.rank)
   if not plan then return false end
   self.profession = plan.profession
+  self.skill = known.rank
   self.expansion = plan.maxExpansion or self.expansion
   self.phase = plan.maxPhase or self.phase
   self.routeMode = plan.routeMode
@@ -2522,7 +2524,7 @@ function SPP.UI:LoadSavedPlan(profession)
   if self.subtractVendorSell then
     self.subtractVendorSell:SetChecked(self.subtractVendorSellValue)
   end
-  if self.fromBox then self.fromBox:SetText(plan.fromSkill) end
+  if self.fromBox then self.fromBox:SetText(self.skill) end
   if self.toBox then self.toBox:SetText(plan.toSkill) end
   return true
 end
@@ -2530,9 +2532,11 @@ end
 function SPP.UI:SavePlan(plan)
   local saved = SPP.Planner:SerializePlan(plan)
   if not saved then return end
-  ColeProfessionPlannerDB.savedPlans = ColeProfessionPlannerDB.savedPlans or {}
-  ColeProfessionPlannerDB.savedPlans[plan.profession] = saved
-  ColeProfessionPlannerDB.lastPlanProfession = plan.profession
+  local history = SPP.Client:GetPlanHistory(true)
+  if history then
+    history.savedPlans[plan.profession] = saved
+    history.lastPlanProfession = plan.profession
+  end
   if SPP.Companion and SPP.Companion.Update then SPP.Companion:Update() end
 end
 
@@ -2551,7 +2555,8 @@ function SPP.UI:Create()
   self.skipUnavailableProgressionValue = ColeProfessionPlannerDB.skipUnavailableProgression == true
   self.subtractVendorSellValue = ColeProfessionPlannerDB.subtractVendorSell ~= false
   self.useAuctionatorPricesValue = ColeProfessionPlannerDB.useAuctionatorPrices ~= false
-  self:LoadSavedPlan(ColeProfessionPlannerDB.lastPlanProfession)
+  local history = SPP.Client:GetPlanHistory(false) or ColeProfessionPlannerDB
+  self:LoadSavedPlan(history.lastPlanProfession)
 
   local frame = CreateFrame("Frame", "ColeProfessionPlannerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
   self.frame = frame
@@ -3027,7 +3032,7 @@ function SPP.UI:Create()
   end
   local function selectProfession(value)
     self.selectedRecipe = nil
-    self.plan = nil
+    self.plan, self.planMessage = nil, nil
     self.profession = value
     self.skill = 1
     self:SyncProfessionSkill(true)
@@ -3096,7 +3101,7 @@ function SPP.UI:Create()
   self.fromLabel:SetPoint("LEFT", 254, 0)
   self.fromBox = editBox(setup, 44, true)
   self.fromBox:SetPoint("LEFT", self.fromLabel, "RIGHT", 6, 0)
-  self.fromBox:SetText(self.plan and self.plan.fromSkill or self.skill)
+  self.fromBox:SetText(self.skill)
   self.fromBox:SetScript("OnEnterPressed", function(control) control:ClearFocus() self:BuildPlan() end)
   self.fromBox:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
   self.toLabel = label(setup, T("To"))
