@@ -132,6 +132,36 @@ local function characterIdentity()
   return name, realm, faction
 end
 
+-- Prices are shared by the account. A route depends on this character's
+-- skill, learned recipes and inventory, so keep its history separate.
+function SPP.Client:GetPlanHistory(create)
+  local db = ColeProfessionPlannerDB
+  local name, realm = characterIdentity()
+  if not db or not name or not realm or name == "" or realm == "" then return nil end
+  local key = name .. "-" .. realm
+  if create then
+    db.characterPlans = db.characterPlans or {}
+    db.characterPlans[key] = db.characterPlans[key] or { savedPlans = {} }
+  end
+  return db.characterPlans and db.characterPlans[key]
+end
+
+function SPP.Client:GetSavedRoute(profession, rank, allowProgress)
+  if not profession or not rank or rank < 1 then return nil end
+  local history = self:GetPlanHistory(false)
+  local saved = history and history.savedPlans[profession]
+  local personal = saved ~= nil
+  -- Old account-wide routes have no owner. Never infer skill from them.
+  if not saved and not history and ColeProfessionPlannerDB then
+    local legacy = ColeProfessionPlannerDB.savedPlans
+    saved = legacy and legacy[profession]
+  end
+  if not saved or saved.profession ~= profession then return nil end
+  if saved.fromSkill ~= rank and not (personal and allowProgress
+    and rank > (saved.fromSkill or math.huge) and rank < (saved.toSkill or 0)) then return nil end
+  return SPP.Planner:RestorePlan(saved)
+end
+
 local function connectedRealms(realm)
   local realms = {}
   if realm then realms[realm] = true end

@@ -1,6 +1,13 @@
 COLE PROFESSION PLANNER CHANGELOG
 =================================
 
+0.9.74
+------
+
+- New leveling routes are saved separately for each character and realm.
+- The planner now checks your current profession skill before reopening a route. An old Cooking route starting at 134 can no longer replace a new cook's starting skill of 1.
+- The profession guide can still follow your own route as you gain skill.
+
 0.9.73
 ------
 

@@ -71,16 +71,12 @@ function SPP.Companion:DetectOpenProfession(mode)
   return nil
 end
 
-function SPP.Companion:GetPlanForProfession(profession)
+function SPP.Companion:GetPlanForProfession(profession, rank)
   if not profession then return nil end
   if SPP.UI and SPP.UI.plan and not SPP.UI.plan.priceDiscovery and SPP.UI.plan.profession == profession then
     return SPP.UI.plan
   end
-  local savedPlans = ColeProfessionPlannerDB and ColeProfessionPlannerDB.savedPlans
-  if savedPlans and savedPlans[profession] then
-    return SPP.Planner:RestorePlan(savedPlans[profession])
-  end
-  return nil
+  return SPP.Client:GetSavedRoute(profession, rank, true)
 end
 
 local function canCraftAtLeastOne(recipe, bagCounts)
@@ -559,7 +555,7 @@ function SPP.Companion:Update()
     return false
   end
 
-  local plan = self:GetPlanForProfession(profession)
+  local plan = self:GetPlanForProfession(profession, rank)
   if not plan then
     if self.frame then self.frame:Hide() end
     return false
