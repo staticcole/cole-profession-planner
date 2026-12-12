@@ -1172,7 +1172,15 @@ function SPP.VanillaScanner:AppendRecipePricing(tooltip, recipe)
   return true
 end
 
+local function isPlannerPreview(tooltip)
+  local ui = SPP.UI
+  if not ui or not tooltip then return false end
+  if tooltip == ui.formulaTip then return true end
+  return tooltip == GameTooltip and ui.previewOwner and tooltip.GetOwner and tooltip:GetOwner() == ui.previewOwner
+end
+
 function SPP.VanillaScanner:AppendRecipeTooltip(tooltip, spellId)
+  if isPlannerPreview(tooltip) then return false end
   if not tooltip or not spellId or not self:IsTooltipEnabled() then return false end
   local recipe = SPP.Data and SPP.Data.GetRecipeBySpellId and SPP.Data:GetRecipeBySpellId(spellId) or nil
   if not recipe then return false end
@@ -1286,14 +1294,15 @@ local function isTooltipItemBound(tooltip, data, itemId, itemLink)
 end
 
 function SPP.VanillaScanner:AppendItemTooltip(tooltip, itemId, itemLink, tooltipData)
-  if self.suppressItemTooltipOnce and (not GameTooltip or tooltip == GameTooltip) then
-    self.suppressItemTooltipOnce = false
-    return
-  end
-  if tooltip == GameTooltip and self.suppressAnalysisOwner and tooltip.GetOwner and tooltip:GetOwner() == self.suppressAnalysisOwner then
-    return
-  end
+  if isPlannerPreview(tooltip) then return end
   if not tooltip or not itemId or not self:IsTooltipEnabled() then return end
+  -- The route already accounts for selected inventory. Do not subtract bags
+  -- again or query a bulk price from a single-item tooltip.
+  local plan = SPP.UI and SPP.UI.plan
+  local planned = plan and not plan.priceDiscovery and plan.shopping and plan.shopping[itemId]
+  if planned and planned > 0.001 then
+    tooltip:AddDoubleLine(T("Planned purchase"), "x" .. math.ceil(planned), 0.45, 0.9, 1, 1, 0.9, 0.55)
+  end
   local isBound = isTooltipItemBound(tooltip, tooltipData, itemId, itemLink)
   local vendorBase = SPP.Data and SPP.Data.GetVendorPrice and SPP.Data:GetVendorPrice(itemId)
   local sellPrice = SPP.Data and SPP.Data.GetVendorSellPrice and SPP.Data:GetVendorSellPrice(itemId)

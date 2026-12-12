@@ -108,7 +108,7 @@ function SPP.Map:CreateSourcePicker()
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 24,
     insets = { left = 8, right = 8, top = 8, bottom = 8 }
   })
-  picker:SetBackdropColor(0.025, 0.03, 0.025, 1)
+  picker:SetBackdropColor(0.095, 0.055, 0.032, 1)
   local solidBackground = picker:CreateTexture(nil, "BACKGROUND")
   solidBackground:SetPoint("TOPLEFT", 9, -9)
   solidBackground:SetPoint("BOTTOMRIGHT", -9, 9)
